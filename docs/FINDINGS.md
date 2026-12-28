@@ -69,11 +69,24 @@ run for days. Whether the module executed there is therefore unverified.
 | **DeepSeek Harness** (asar 233 MB) | OpenTelemetry + product analytics: events carry `device_id` (local device-grant id, not MachineGuid), `user_id`, `app_version`, host snapshot (`os_version_full`, `os_build`, `os_arch`, `cpu_physical_core_count`). `auth_exchange` sends `device_id`, `device_model` (`platform-arch`) and `os_version`. The `@opentelemetry/resources` `getMachineId-win.js` (reads MachineGuid via `reg.exe`) is bundled but the app's own code does not reference `hostDetector`. | No TPM, BitLocker, Defender, input or hooks |
 | **Antigravity** (IDE + hub) | IDE `main.js` contains VS Code-style `machineId` code reading `Software\Microsoft\SQMClient` and VM MAC OUIs. `app.asar` (8 MB) uses `rawKeyDown`/`keyDown` only in browser-stream / computer-actuator code (CDP input injection into the browser it controls). `agy.exe` contains the strings `MachineGuid` and `Cryptography` (×2), `ProxyEnable` (×4), and a user32 import-name list including `GetAsyncKeyState`/`SetWindowsHookEx`; no usage context was established. | No TPM, BitLocker or Defender strings |
 | **Codex** (Store 26.1218.6710.0, asar 28 MB) | No MachineGuid, SQM, Win32_BIOS, TPM, BitLocker, Defender or GetAsyncKeyState matches; only the word "fingerprint" in biometrics/PDF contexts. | None found |
-| **Claude Code** (native `claude.exe` of the extension) | One `MachineGuid` string; API error codes including `device_check_unavailable`; no local device-check implementation observed. Public disclosure lists device/account/session IDs, workspace/git metadata and CPU/RAM telemetry. | No TPM/BitLocker/Defender strings |
+| **Claude Code** (native `claude.exe` of the extension) | One `MachineGuid` string; API error codes including `device_check_unavailable`; no local device-check implementation observed. A public disclosure (not verified in this scan) lists device/account/session IDs, workspace/git metadata and CPU/RAM telemetry. | No TPM/BitLocker/Defender strings |
 | Other apps | opencode bundles the OpenTelemetry `getMachineId-win.js`; Anytype and Western Digital Discovery bundle `systeminformation` (`osinfo.js` reads MachineGuid and `Win32_ComputerSystemProduct`); VS Code `node_modules.asar` has a proxy resolver reading `ProxyEnable`; Claude `ion-dist.asar` contains `ProxyEnable`. | Library-level only |
 
-Rank by invasiveness observed (capability + stealth, not intent): Claude Desktop / Umber Finch >
-Command Code CLI > Antigravity > Claude Code (per public disclosure) > DeepSeek Harness > Codex.
+### Editorial capability ranking (opinion, not a finding of wrongdoing)
+
+The order below is an **editorial opinion**, not a measurement, a legal conclusion, or an
+allegation of intent or wrongdoing. It weights, as of 2026-12-28: breadth and sensitivity of data
+a package is *capable* of reading (static code/strings), whether it uses stable device identifiers,
+whether it is hidden/remote-gated, and what is sent. Different criteria would give a different
+order; it covers only the versions above and is not exhaustive. Each claim and its limit is in the
+table above; items marked "public disclosure" were not independently confirmed here.
+
+Claude Desktop / Umber Finch > Command Code CLI > Antigravity > Claude Code (per public
+disclosure, not independently verified here) > DeepSeek Harness > Codex.
+
+The facts are the observations in sections 1–3 (strings, code paths, versions, dates); the ranking
+is fair comment/opinion based on those facts and the stated criteria. If you believe a statement
+is inaccurate, open an issue; verified corrections will be made and recorded in git history.
 
 ## 3. What the generic markers mean
 

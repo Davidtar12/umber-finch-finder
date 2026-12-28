@@ -74,6 +74,8 @@ Cron example:
 
 This is defensive, read-only research published for transparency. It is not legal, security or
 compliance advice; findings describe specific versions observed at the dates stated and may be
-wrong or outdated. Use it only on machines you own or are authorized to test. There are no
-exploits, bypasses or anti-detection instructions here. See [DISCLAIMER.md](DISCLAIMER.md) and
-[LICENSE](LICENSE) (MIT, no warranty). Corrections are welcome via issues.
+wrong or outdated. The capability ordering in `docs/FINDINGS.md` is an editorial opinion based on
+the stated criteria, not a claim of wrongdoing. Use it only on machines you own or are authorized
+to test. There are no exploits, bypasses or anti-detection instructions here. See
+[DISCLAIMER.md](DISCLAIMER.md) and [LICENSE](LICENSE) (MIT, no warranty). Corrections are welcome
+via issues.
