@@ -117,6 +117,26 @@ inspected. Editorial order, most to least capability observed:
 This order is opinion based on the same criteria as above; facts are the code references in this
 section.
 
+### Input events and keyboard hooks (as of 2026-12-28)
+
+- **Umber Finch (Claude Desktop)**: the protocol code counts `input-event`s (`rawKeyDown`,
+  `keyDown`, `mouseDown`, `mouseMove`, `mouseWheel`) in a 5-second window (`d176`/`d177`). These
+  are **counts only** — no key codes, characters or mouse coordinates appear in the code; the
+  fields go inside the server-gated report.
+- **Antigravity**: `rawKeyDown`/`keyDown` appear only in browser-stream / computer-actuator code,
+  where the extension dispatches CDP input events to the browser it controls — not system-wide
+  input capture.
+- **Antigravity hub (`agy.exe`)**: strings `GetAsyncKeyState` and `SetWindowsHookEx` appear in a
+  user32 import-name list; no call sites were established.
+- **No other tested package** (Command Code CLI/extension, Cline, Kilo Code, DeepSeek Harness,
+  Qwen Code, Pi, Codex, Claude Code, opencode, Anytype, Western Digital Discovery, VS Code)
+  contained input-event counting, `GetAsyncKeyState` calls or keyboard-hook code in the scanned
+  files.
+- **Limits**: on Windows any program running in the user's session can poll `GetAsyncKeyState` or
+  install a low-level keyboard hook without administrator rights, so static strings cannot prove
+  absence. Detecting that at runtime needs input/process telemetry (auditd on Linux; elevated
+  sensors on Windows).
+
 ## 3. What the generic markers mean
 
 | Marker | What it does | Typical permission | Data |
