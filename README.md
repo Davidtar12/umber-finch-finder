@@ -1,14 +1,16 @@
-# Agent Privacy Audit
+# Umber Finch Finder
 
 Read-only checks for **what AI coding agents and desktop AI apps can inspect or send about your
 machine**.
 
 This repository grew out of an independent investigation (December 2026) into device-inspection
-code shipped in Claude Desktop — publicly nicknamed *Umber Finch* — and whether other coding
-agents do similar things. It contains the detection tools and a sanitized summary of the findings.
+code shipped in Claude Desktop — called *Umber Finch* in public reporting and teardowns — and
+whether other coding agents do similar things. It contains the detection tools and a sanitized
+summary of the findings.
 
 > Independent project. Not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI,
-> Google, Microsoft, DeepSeek, Command Code or any other vendor. Names identify the software only.
+> Google, Microsoft, DeepSeek, Command Code or any other vendor. "Umber Finch" is used only to
+> identify the component that public reporting described; names identify software only.
 > Read [DISCLAIMER.md](DISCLAIMER.md) and [LICENSE](LICENSE) before using or citing anything here.
 
 ## Contents

@@ -3,7 +3,9 @@
 - **Independent research.** This project is not affiliated with, endorsed by, or sponsored by
   Anthropic, OpenAI, Google, Microsoft, DeepSeek, Command Code, or any other vendor mentioned.
   Product names, module names and trademarks belong to their respective owners and are used only
-  to identify the software discussed (nominative use).
+  to identify the software discussed (nominative use). "Umber Finch" is the name used in public
+  reporting for a device-inspection component found in Claude Desktop; it is used here solely to
+  describe what the tools look for, not to claim any mark or imply endorsement.
 - **Observations, not accusations.** Findings describe what was present in specific package
   versions on the dates stated, based on static, read-only inspection and public reporting.
   Software changes; versions differ by channel. A marker match is an indicator of capability, not
