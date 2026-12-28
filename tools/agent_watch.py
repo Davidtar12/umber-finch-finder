@@ -1,8 +1,9 @@
 """Watch coding agents on a Linux host for device-inspection behaviour (Umber Finch-like).
 
 Run every minute from cron. It reads /proc and checks whether Claude Code, Codex, Antigravity,
-Cline, Command Code, Qwen Code or Pi (or a child process of theirs) is reading machine identifiers or hardware
-data, or running inspection tools such as dmidecode, tpm2_* or xev. When it finds something it
+Cline, Command Code, Qwen Code or Pi (or a child process of theirs) runs inspection tools such as
+dmidecode, tpm2_* or xev, or has a command line that references machine identifiers or hardware
+data (e.g. a reader such as cat or grep; a bare `echo` is ignored). When it finds something it
 explains it and emails an alert. One email per finding per 12 hours.
 
   python3 -I agent_watch.py            what cron runs: check, and email if needed
@@ -50,25 +51,37 @@ SCRIPT_PATTERNS = (
     ("Pi", re.compile(r"@earendil-works/pi-coding-agent|pi-coding-agent/dist/|pi-launcher\.js", re.I)),
 )
 
-# (pattern, key, what it means in plain English)
+# (pattern, key, what the command line means in plain English)
 SENSITIVE = (
     (re.compile(r"/etc/machine-id\b", re.I), "machine-id",
-     "read the unique system identifier (/etc/machine-id), the Linux equivalent of Windows MachineGuid"),
+     "the command line referenced the unique system identifier (/etc/machine-id), the Linux equivalent of Windows MachineGuid"),
     (re.compile(r"/var/lib/dbus/machine-id\b", re.I), "machine-id",
-     "read the unique system identifier (/var/lib/dbus/machine-id)"),
+     "the command line referenced the unique system identifier (/var/lib/dbus/machine-id)"),
     (re.compile(r"/sys/(class|devices/virtual)/dmi\b", re.I), "dmi",
-     "read motherboard/BIOS data: model, serial number and UUID"),
+     "the command line referenced motherboard/BIOS data: model, serial number and UUID"),
     (re.compile(r"/sys/class/tpm|/dev/tpm|tpm2_", re.I), "tpm",
-     "queried the TPM security chip"),
+     "the command line referenced the TPM security chip"),
     (re.compile(r"/proc/sys/kernel/random/boot_id\b", re.I), "boot-id",
-     "read the identifier of the current boot"),
+     "the command line referenced the identifier of the current boot"),
     (re.compile(r"/sys/class/net/[^/\s]+/address\b", re.I), "mac",
-     "read a network interface MAC address"),
+     "the command line referenced a network interface MAC address"),
     (re.compile(r"/proc/net/(arp|fib_trie)\b", re.I), "network",
-     "read the neighbour table of the local network"),
+     "the command line referenced the neighbour table of the local network"),
     (re.compile(r"/sys/block/[^/\s]+/device/serial\b", re.I), "disk-serial",
-     "read a disk serial number"),
+     "the command line referenced a disk serial number"),
 )
+
+# Programs that can actually read a path given as an argument (shells and interpreters included).
+READERS = {
+    "cat", "head", "tail", "less", "more", "most", "grep", "egrep", "fgrep", "rg", "ag", "ack",
+    "sed", "awk", "gawk", "mawk", "cut", "tr", "sort", "uniq", "strings", "xxd", "hexdump", "hd",
+    "od", "base64", "base32", "dd", "cp", "mv", "install", "tar", "gzip", "gunzip", "zcat", "zip",
+    "unzip", "7z", "openssl", "jq", "yq", "sqlite3", "stat", "file", "ls", "find", "xargs",
+    "python", "python3", "node", "nodejs", "deno", "bun", "perl", "ruby", "php", "sh", "bash",
+    "dash", "zsh", "ksh", "fish", "pwsh", "powershell", "cmd", "certutil", "curl", "wget", "scp",
+    "sftp", "rsync", "ssh", "nc", "ncat", "socat", "tee",
+}
+HELP_FLAGS = re.compile(r"(^|[\s'\"])(--help|--version|-help|/\?)(?=$|[\s'\"])")
 
 TOOLS = {
     "dmidecode": "read motherboard, BIOS and serial numbers (dmidecode)",
@@ -144,18 +157,20 @@ def find_findings(procs):
         cmd = p.get("cmd") or p.get("exe") or ""
         base = os.path.basename(p.get("exe") or "")
         if not base and cmd:
-            base = os.path.basename(cmd.split()[0])
+            base = os.path.basename(cmd.split()[0].strip("'\""))
         base = base.lower()
         name = agents[root][0]
         why = TOOLS.get(base)
-        if why:
+        if why and not HELP_FLAGS.search(cmd):
             out.append(Finding(name, root, pid, cmd or base, "tool", base, why))
-        elif base.startswith("tpm2_"):
+        elif base.startswith("tpm2_") and not HELP_FLAGS.search(cmd):
             out.append(Finding(name, root, pid, cmd or base, "tool", "tpm",
-                               f"queried the TPM security chip ({base})"))
-        for rx, key, why in SENSITIVE:
-            if rx.search(cmd):
-                out.append(Finding(name, root, pid, cmd[:220], "file", key, why))
+                               f"ran {base} (TPM security chip tool)"))
+        # Only readers: `echo /etc/machine-id` or a similar printer is not a finding.
+        if base in READERS:
+            for rx, key, why in SENSITIVE:
+                if rx.search(cmd):
+                    out.append(Finding(name, root, pid, cmd[:220], "file", key, why))
     return out
 
 

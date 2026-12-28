@@ -159,9 +159,16 @@ def _vscode_agent_extensions(home):
         for d in ext.glob(pattern):
             try:
                 pj = json.loads((d / "package.json").read_text(encoding="utf-8"))
-                main = pj.get("main")
-                if main:
-                    p = (d / main).resolve()
+                candidates = []
+                if pj.get("main"):
+                    candidates.append(d / pj["main"])
+                candidates += list(d.glob("*.js"))  # companion bundles at the extension root
+                seen = set()
+                for p in candidates:
+                    p = p.resolve()
+                    if p in seen:
+                        continue
+                    seen.add(p)
                     if p.is_file() and p.stat().st_size <= 40 * 1024 * 1024:
                         out.append(p)
             except (OSError, ValueError):
@@ -273,6 +280,18 @@ def main():
     as_json = "--json" in args
     extra = [a for a in args if not a.startswith("--")]
     files = paths_from_args(extra) if extra else default_targets()
+    # A literal hit means a string matched. Skip documentation files and this script itself,
+    # which contain the marker names by definition.
+    skip_self = Path(__file__).resolve()
+    kept = []
+    for p in files:
+        try:
+            if p.resolve() == skip_self or p.suffix.lower() in (".md", ".rst", ".txt", ".adoc"):
+                continue
+        except OSError:
+            continue
+        kept.append(p)
+    files = kept
     texts = [m[0] for m in MARKERS]
     high = {m[0] for m in MARKERS if m[2]}
     desc = {m[0]: m[1] for m in MARKERS}

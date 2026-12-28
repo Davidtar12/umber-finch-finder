@@ -5,11 +5,13 @@ Scope: static, read-only inspection of installed packages and binaries on a Wind
 executed, no network traffic was intercepted, and no personal data from the test machine is
 included here. Findings describe specific versions on that date; software changes.
 
-## 1. Claude Desktop — "Umber Finch" (build 19.56994.1.0)
+## 1. Claude Desktop — "Umber Finch" (19.56994.1.0 local package; 20.3155.1 public wrapper)
 
-The installed app package (`app.asar`, 150 MB) contained a device-inspection module plus its
-calling code. The package was later uninstalled/updated on the test machine, so all local evidence
-below comes from the read-only inspection done before that.
+The installed app package on the test machine was Store version 19.56994.1.0 (`app.asar`,
+150 MB); a separate public macOS inspection of 19.56994.1 reports the same 254,789-byte file
+size. The package was later uninstalled/updated on the test machine, so local evidence below
+comes from the read-only inspection done before that. Details taken from the public 20.3155.1
+wrapper are labelled as such; the two builds are not assumed identical.
 
 ### Evidence in the package
 
@@ -19,42 +21,53 @@ below comes from the read-only inspection done before that.
   server-provided grant.
 - Calling code: `.vite/build/index.chunk-ck6djmjl.js` (9,696 B; protocol and gates) and
   `.vite/build/heavy-work-worker/heavyWorkWorker.js` (~1.18 MB; collectors and worker).
-  `device_check_token` also appears in `ion-dist.asar`.
+  `device_check_token` also appears in `ion-dist.asar`. (The public 20.3155.1 wrapper is a
+  different, 9,693-byte file.)
+- Public verification note: the original Windows 19.56994.1.0 archive, digest and wrapper were
+  not published by us; the local digests above are our own measurement on the test machine.
 
-### Trigger and gates (from the protocol code)
+### Trigger and gates (local 19.56994.1.0 chunks; public 20.3155.1 wrapper)
 
-- Phases: `sign_in`, `launch`, `grant`; at most once per 24 h per device hash; up to 16
-  organizations.
+The local chunks and the public 20.3155.1 wrapper (`evidence/umber-finch/20.3155.1/wrapper.js`)
+support the following, with build-specific reading:
+
+- Phases: `sign_in`, `launch`, `grant`. The 24-hour time check applies to `launch`; sign-in and
+  grant have separate paths.
 - Conditions: first-party session (`type === "1p"`), remote gate flag `4002574122`, organization
-  not HIPAA-regulated and without customer key, and essential telemetry not disabled.
+  eligibility (not HIPAA-regulated and without customer key; the list is filtered to the current
+  organization before taking up to 16 IDs), and essential telemetry not disabled.
 - Request: `POST {api}/api/organizations/{org}/device_check_token` with `sync: {p:4, f:3010}`.
   Response carries the field checklist (`v`), a gate (`g`) and an optional `w`.
 - The client collects only requested fields; fields are split into `facts` and `given` (sensitive:
   `d10, d25, d28, d31, d130, d222–d226`).
-- Input activity: `d176`/`d177` count window `input-event`s (`rawKeyDown`, `keyDown`, `mouseDown`,
-  `mouseMove`, `mouseWheel`) during a 5-second window — counts only, not key codes; `d177` groups
-  key-down counts by second.
-- Attestation: P-384 hardware key tag `umber-finch-p384`, SHA-384 signature over a hash chain
-  (`d129` adds the public key/signature); the worker runs the wasm with `grant`/`challenge`; the
-  report is sent as `a:2`/`a:3` messages. The embedded notice reads "Anti-fraud code that belongs to
+- Input activity (5 s, app window): `d176` counts four event buckets — `rawKeyDown`; `keyDown`
+  and `mouseDown` combined; `mouseMove`; `mouseWheel` — and `d177` puts that combined
+  key-down/mouse-down count into three time buckets. Counts only: no characters or coordinates.
+- Hardware proof uses field `d39` with a P-384 key (`umber-finch-p384`); `d129` is a separate
+  local-random-state branch. The worker runs the wasm with `grant`/`challenge`; the report is
+  sent as `a:2`/`a:3` messages. The embedded notice reads "Anti-fraud code that belongs to
   Anthropic…".
 
 ### Fields seen in the protocol chunk (not exhaustive)
 
 OS version and architecture, ARM64 translation, CPU model/cores, RAM, GPU vendor/device/driver,
 display parameters, color depth, uptime, locale/country/languages/timezone, battery, idle time,
-devtools open, non-default data directory, free space of the home disk, BIOS
-`SystemProductName`/`SystemManufacturer` from `HKLM\HARDWARE\DESCRIPTION\System\BIOS`, elevated
-token, remote session, `--startup` argument, app version, hours since build, main-bundle start time.
+devtools open, non-default data directory, volume capacity (`d59`: total blocks × block size),
+BIOS `SystemProductName`/`SystemManufacturer` from `HKLM\HARDWARE\DESCRIPTION\System\BIOS`,
+elevated token, remote session, `--startup` argument, app version, hours since build,
+main-bundle start time.
 
 ### Public reports (not re-verified locally)
 
-- Reverse-engineering writeups (LiteLoaderCC) report 153 native queries and a 136-field report,
-  including machine/product IDs, TPM keys, Windows security state (Defender, Secure Boot, TPM,
-  BitLocker status), proxy/hosts/VPN indicators, VM/cloud and anti-debug/hook checks.
+- Reverse-engineering writeups (LiteLoaderCC) report 153 native queries and a 136-field report
+  generated in memory during an **offline** Windows 20.3155.1 test, including machine/product
+  IDs, TPM keys, Windows security state (Defender, Secure Boot, TPM, BitLocker status),
+  proxy/hosts/VPN indicators, VM/cloud and anti-debug/hook checks. This is not established as a
+  maximum, a routine upload, or collection on the test machine.
 - Anthropic staff (Addy Osmani, 2026-12-27) said it was a test on some accounts to catch account
-  farms/resellers, that it did not read chats, and that the test was turned off. Public reports say
-  it was removed in build 20.3155.2.
+  farms/resellers, that it did not read chats, and that the test was turned off; the issue
+  thread attributes the shutdown to Anthropic. The removal record covers Windows x64 and
+  macOS arm64 in 20.3155.2. We could not independently check the server setting.
 
 ### Execution on the test machine
 
@@ -65,12 +78,12 @@ run for days. Whether the module executed there is therefore unverified.
 
 | App (version) | What was found | Input / security checks |
 |---|---|---|
-| **Command Code CLI** (0.2.8, `dist/cli.mjs`) | `recordCliFingerprint()` → `gatherRawSignals()` → `buildMachineFingerprint()`: `thumbmark` = salted SHA-256 of `machineId\|MACs\|hostname\|cpuModel`; `components` include salted hashes of `machineId` (read via `reg query HKLM\SOFTWARE\Microsoft\Cryptography /v MachineGuid`), MAC addresses, OS user, hostname, `git config user.email`, plus platform, arch, OS release, CPU model/count, RAM, container flag and timezone. Sent by POST to its API with Bearer token when logged in and telemetry enabled. | No TPM, BitLocker, Defender, input or hooks |
-| **DeepSeek Harness** (asar 233 MB) | OpenTelemetry + product analytics: events carry `device_id` (local device-grant id, not MachineGuid), `user_id`, `app_version`, host snapshot (`os_version_full`, `os_build`, `os_arch`, `cpu_physical_core_count`). `auth_exchange` sends `device_id`, `device_model` (`platform-arch`) and `os_version`. The `@opentelemetry/resources` `getMachineId-win.js` (reads MachineGuid via `reg.exe`) is bundled but the app's own code does not reference `hostDetector`. | No TPM, BitLocker, Defender, input or hooks |
-| **Antigravity** (IDE + hub) | IDE `main.js` contains VS Code-style `machineId` code reading `Software\Microsoft\SQMClient` and VM MAC OUIs. `app.asar` (8 MB) uses `rawKeyDown`/`keyDown` only in browser-stream / computer-actuator code (CDP input injection into the browser it controls). `agy.exe` contains the strings `MachineGuid` and `Cryptography` (×2), `ProxyEnable` (×4), and a user32 import-name list including `GetAsyncKeyState`/`SetWindowsHookEx`; no usage context was established. | No TPM, BitLocker or Defender strings |
-| **Codex** (Store 26.1218.6710.0, asar 28 MB) | No MachineGuid, SQM, Win32_BIOS, TPM, BitLocker, Defender or GetAsyncKeyState matches; only the word "fingerprint" in biometrics/PDF contexts. | None found |
+| **Command Code CLI** (1.100.3, `dist/cli.mjs`) | `recordCliFingerprint()` → `gatherRawSignals()` → `buildMachineFingerprint()`: `thumbmark` = salted SHA-256 of `machineId\|MACs\|hostname\|cpuModel`; `components` include salted hashes of `machineId` (read via `reg query HKLM\SOFTWARE\Microsoft\Cryptography /v MachineGuid`), MAC addresses, OS user, hostname, `git config user.email`, plus platform, arch, OS release, CPU model/count, RAM, container flag and timezone. Sent by POST to its API with Bearer token when logged in and telemetry enabled; delivery was not tested at runtime. (The `^0.2.8` string in the tree belongs to a clipboard dependency; the CLI package is 1.100.3.) | No TPM, BitLocker, Defender, input or hooks |
+| **DeepSeek Harness** (asar 233 MB) | OpenTelemetry + product analytics: events carry `device_id` (local device-grant id, not MachineGuid), `user_id`, `app_version`, host snapshot (`os_version_full`, `os_build`, `os_arch`, `cpu_physical_core_count`). `auth_exchange` sends `device_id`, `device_model` (`platform-arch`) and `os_version`. The `@opentelemetry/resources` `getMachineId-win.js` (reads MachineGuid via `reg.exe`) is bundled; the app's own code does not reference `hostDetector`; whether the OpenTelemetry SDK's default resource detection enables it is unresolved. The string `manage-bde` appears only inside a command list. | No TPM/Defender/input/hook code found |
+| **Antigravity** (IDE + hub) | IDE `main.js` contains VS Code-style helpers: one hashes network/MAC addresses and one reads the SQM registry id (`Software\Microsoft\SQMClient`); a combined identifier was not established. `app.asar` (8 MB) uses `rawKeyDown`/`keyDown` only in browser-stream / computer-actuator code (CDP input injection into the browser it controls). `agy.exe` contains the strings `MachineGuid` and `Cryptography` (×2), `ProxyEnable` (×4), and a user32 import-name list including `GetAsyncKeyState`/`SetWindowsHookEx`; no usage context was established (two API names alone show no capture). | No TPM, BitLocker or Defender strings |
+| **Codex** (Store 26.1218.6710.0, asar 28 MB) | No MachineGuid, SQM, Win32_BIOS, TPM, BitLocker, Defender or GetAsyncKeyState matches. The word "fingerprint" appears in error grouping and biometrics/PDF contexts; automation code uses an installation ID. No hardware tracking was established; native components were outside this comparison. | None found |
 | **Qwen Code** (0.27.0) | Bundles `_QwenLogger`: usage statistics go to `gb4w8c3ygj-default-sea.rum.aliyuncs.com` (Alibaba Cloud RUM) with a persistent installation ID read from `~/.qwen/installation_id`, a session id and `user-<installationId>`; enabled by default (`privacy.usageStatisticsEnabled ?? true`), overridden by `QWEN_USAGE_STATISTICS_ENABLED`. Public tests also saw model, provider base URL, kernel version and auth type; no prompts/code. OTel machine-id helper bundled. `telemetry.enabled=false` alone does not stop it. | No TPM, BitLocker, Defender, input or hooks |
-| **Pi** (1.5.0) | `enableInstallTelemetry` defaults true: anonymous install/update ping to `https://pi.dev/api/report-install` (version) unless `PI_TELEMETRY` or `PI_OFFLINE`; `enableAnalytics` default false. `deviceId` is a random UUID in `~/.pi/agent/settings.json`, created only when a provider sign-in needs it (sent to OpenAI ChatGPT sign-in as agent host id; stripped from bug reports). No hardware ids. | No TPM, BitLocker, Defender, input or hooks |
+| **Pi** (1.5.0) | `enableInstallTelemetry` defaults true: install/update GET to `https://pi.dev/api/report-install` includes the version in the query and a User-Agent with platform, runtime and CPU architecture; `PI_TELEMETRY` overrides the setting, `PI_OFFLINE` skips the request; `enableAnalytics` default false. `deviceId` is a random UUID in `~/.pi/agent/settings.json`, created only when a provider sign-in needs it (sent to OpenAI ChatGPT sign-in as agent host id; stripped from bug reports). No hardware ids. | No TPM, BitLocker, Defender, input or hooks |
 | **Claude Code** (native `claude.exe` of the extension) | One `MachineGuid` string; API error codes including `device_check_unavailable`; no local device-check implementation observed. A public disclosure (not verified in this scan) lists device/account/session IDs, workspace/git metadata and CPU/RAM telemetry. | No TPM/BitLocker/Defender strings |
 | Other apps | opencode bundles the OpenTelemetry `getMachineId-win.js`; Anytype and Western Digital Discovery bundle `systeminformation` (`osinfo.js` reads MachineGuid and `Win32_ComputerSystemProduct`); VS Code `node_modules.asar` has a proxy resolver reading `ProxyEnable`; Claude `ion-dist.asar` contains `ProxyEnable`. | Library-level only |
 
@@ -87,8 +100,11 @@ Claude Desktop / Umber Finch > Command Code CLI > Antigravity > Claude Code (per
 disclosure, not independently verified here) > Qwen Code > DeepSeek Harness > Pi > Codex.
 
 The facts are the observations in sections 1–3 (strings, code paths, versions, dates); the ranking
-is fair comment/opinion based on those facts and the stated criteria. If you believe a statement
-is inaccurate, open an issue; verified corrections will be made and recorded in git history.
+is fair comment/opinion based on those facts and the stated criteria. Neither ranking establishes
+which product collects the most information: the evidence mixes an offline execution, public
+captures, function definitions, static names and one archive with no hits, with unequal coverage.
+If you believe a statement is inaccurate, open an issue; verified corrections will be made and
+recorded in git history.
 
 ### VS Code extensions (installed versions, 2026-12-28)
 
@@ -103,7 +119,7 @@ inspected. Editorial order, most to least capability observed:
 2. **Command Code** (`commandcode.commandcode-vscode` 0.2.7): `dist/extension.js` contains the same
    `buildMachineFingerprint` / `recordCliFingerprint` as the CLI (salted hashes of MachineGuid,
    MACs, OS user, hostname, git email, plus platform/CPU/RAM/timezone) and `commandcode.ai`
-   endpoints.
+   endpoints; activation of that code from the extension was not established.
 3. **Kilo Code** (`kilocode.kilo-code` 7.11.3): extension sets `KILO_TELEMETRY_HOST_DISABLED` from
    VS Code's `isTelemetryEnabled`; endpoints include `api.kilo.ai`, `app.kilo.ai` and
    `ingest.kilosessions.ai`; no MachineGuid read found in the extension bundle; the bundled
@@ -111,18 +127,20 @@ inspected. Editorial order, most to least capability observed:
 4. **Claude Code** (`anthropic.claude-code` 2.1.358): the extension uses VS Code's
    `env.machineId` for experiment gates and has no device SDK; telemetry lives in the native
    `claude.exe` (row above).
-5. **Antigravity** (`google.google-antigravity` 1.14.0): no MachineGuid/SQM/WMI markers; the
-   bundle is a bridge with Codeium/Jetski protobuf code.
+5. **Antigravity** (`google.google-antigravity` 1.14.0): no MachineGuid/SQM/WMI markers in its
+   entry bundle; the bundle is a bridge with Codeium/Jetski protobuf code.
 
 This order is opinion based on the same criteria as above; facts are the code references in this
 section.
 
 ### Input events and keyboard hooks (as of 2026-12-28)
 
-- **Umber Finch (Claude Desktop)**: the protocol code counts `input-event`s (`rawKeyDown`,
-  `keyDown`, `mouseDown`, `mouseMove`, `mouseWheel`) in a 5-second window (`d176`/`d177`). These
-  are **counts only** — no key codes, characters or mouse coordinates appear in the code; the
-  fields go inside the server-gated report.
+- **Umber Finch (Claude Desktop)**: in the local 19.56994.1.0 chunk, `d176` counts four event
+  buckets during a 5-second window (`rawKeyDown`; `keyDown`+`mouseDown` combined; `mouseMove`;
+  `mouseWheel`) and `d177` puts the combined key-down/mouse-down count into three time buckets.
+  The public 20.3155.1 wrapper likewise increments `d177` on mouse-down events; per-second
+  key-down counts are not supported. Counts only — no characters or coordinates; the fields go
+  inside the server-gated report.
 - **Antigravity**: `rawKeyDown`/`keyDown` appear only in browser-stream / computer-actuator code,
   where the extension dispatches CDP input events to the browser it controls — not system-wide
   input capture.
@@ -160,14 +178,22 @@ keyboard hooks or input counting.
 ## 4. Limits
 
 - Static string matches can be dead code, library defaults or unrelated text. Positive markers show
-  capability, not use or intent; negative results do not prove absence.
+  capability, not use or intent; negative results do not prove absence. A hit is a literal match:
+  review the caller before calling it capability (the scanner skips `.md`/`.txt`/`.rst` docs and
+  its own file).
 - Server-gated features may never run and would not appear in packages or logs.
 - Reading registry/TPM at runtime requires admin-level sensors; Sysmon does not log registry reads.
+- The Linux watcher matches command lines, so its alerts say "command line references" rather than
+  "read"; `echo /etc/machine-id` is ignored, real readers and non-help tool runs are flagged. It
+  can miss short-lived or in-process operations, and alert emails include the command arguments
+  (which may contain sensitive data).
 - Permission notes are typical defaults and can vary with configuration.
 
 ## 5. Sources
 
 - LiteLoaderCC technical report: https://github.com/LiteLoaderCC/claude-risk-control-report/blob/main/README.en.md
+- LiteLoaderCC evidence files (20.3155.1 wrapper, 20.3155.2 removal record): https://github.com/LiteLoaderCC/claude-risk-control-report/tree/main/evidence/umber-finch
+- Separate macOS inspection (same 254,789-byte file in 19.56994.1): https://kingy.ai/blog/claude-desktop-umber-finch-mac/
 - BleepingComputer, "Anthropic removes Claude app system scanner after backlash", 2026-12-28:
   https://www.bleepingcomputer.com/news/security/anthropic-removes-claude-app-system-scanner-after-backlash
 - Tom's Hardware, "Anthropic disables hidden Claude Desktop device-inspection test following 'spyware' accusations", 2026-12-28
@@ -179,3 +205,5 @@ keyboard hooks or input counting.
 - Pi privacy policy: https://pi.dev/privacy
 - Pi settings docs: https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/settings.md
 - Pi telemetry audit: https://github.com/millZach/ai-agent-telemetry-audit/blob/main/audits/pi.md
+- Cline telemetry docs: https://docs.cline.bot/enterprise-solutions/monitoring/telemetry
+- Microsoft Win32 docs: SetWindowsHookEx (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowshookexa), GetAsyncKeyState (https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getasynckeystate)

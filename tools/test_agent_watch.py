@@ -60,6 +60,18 @@ def test_tree_and_findings():
     assert all(f.agent == "Claude Code" and f.agent_pid == 10 for f in found)
 
 
+def test_echo_and_help_are_not_findings():
+    procs = {
+        10: P(10, 0, "/home/u/.local/bin/claude", "claude"),
+        11: P(11, 10, "/usr/bin/echo", "echo /etc/machine-id"),
+        14: P(14, 10, "/usr/bin/printf", "printf /sys/class/dmi/id/product_uuid"),
+        12: P(12, 10, "/usr/sbin/dmidecode", "dmidecode --help"),
+        13: P(13, 10, "/usr/bin/cat", "cat /etc/machine-id"),
+    }
+    found = aw.find_findings(procs)
+    assert [f.pid for f in found] == [13], found
+
+
 def test_agent_prompt_mention_is_not_a_finding():
     procs = {10: P(10, 0, "/home/u/.local/bin/claude", "claude --print 'read /etc/machine-id'")}
     assert aw.find_findings(procs) == []

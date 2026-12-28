@@ -1,6 +1,8 @@
 """Tests for app_inspector.py. Run: python test_app_inspector.py"""
+import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -24,6 +26,21 @@ def test_self_test_and_cli():
                         str(HERE / "app_inspector.py")], capture_output=True, text=True, timeout=60)
     assert r.returncode in (0, 1), r.stderr
     assert '"findings"' in r.stdout
+
+
+def test_docs_and_self_are_skipped():
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t)
+        (d / "README.md").write_text("umber-finch umberFinch device_check_token MachineGuid", encoding="utf-8")
+        (d / "blob.bin").write_bytes(b"nothing to see")
+        r = subprocess.run([sys.executable, str(HERE / "app_inspector.py"), "--json", str(d)],
+                           capture_output=True, text=True, timeout=60)
+        data = json.loads(r.stdout)
+        assert data["findings"] == [] and data["files_scanned"] == 1, data
+        r = subprocess.run([sys.executable, str(HERE / "app_inspector.py"), "--json",
+                            str(HERE / "app_inspector.py")], capture_output=True, text=True, timeout=60)
+        data = json.loads(r.stdout)
+        assert data["files_scanned"] == 0 and data["findings"] == [], data
 
 
 if __name__ == "__main__":
