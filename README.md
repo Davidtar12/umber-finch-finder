@@ -72,6 +72,31 @@ Cron example:
 - Nothing here proves absence of other collection: static scans cannot see server-side activation,
   network payloads, or code running in memory.
 
+## Capability ranking (editorial opinion, 2026-12-28)
+
+Highest capability observed first. This is an editorial opinion based on the criteria below —
+not a measurement or a claim of wrongdoing. Full evidence, versions and limits:
+[docs/FINDINGS.md](docs/FINDINGS.md).
+
+| Rank | Agent | Why it ranks there (one line) |
+|---|---|---|
+| 1 | Claude Desktop / Umber Finch | Server-gated encrypted device inspection (public teardowns: up to 136 fields): hardware/IDs, security state, anti-debug, 5-second input-event counts |
+| 2 | Command Code CLI | Stable device fingerprint — salted hashes of `MachineGuid`, MACs, OS user, hostname, git email, CPU/RAM/timezone — sent when logged in and telemetry is on |
+| 3 | Antigravity | VS Code-style `machineId` (`SQMClient` + MAC); computer-use sends CDP input to its controlled browser; binary contains `GetAsyncKeyState`/`SetWindowsHookEx` strings (no usage context found) |
+| 4 | Claude Code | Per public disclosure: device/account/session IDs, workspace and git metadata (not independently verified in this scan) |
+| 5 | Qwen Code | Persistent installation ID and usage statistics to Alibaba Cloud RUM, on by default |
+| 6 | DeepSeek Harness | `device_id` (local device grant), user id, host snapshot; OpenTelemetry `getMachineId` library included but not referenced by app code |
+| 7 | Pi | Anonymous install ping (version only); `deviceId` only for ChatGPT sign-in; analytics off by default |
+| 8 | Codex | No inspection markers found in the Store `app.asar` |
+
+Criteria: breadth/sensitivity of data a package is *capable* of reading, use of stable identifiers,
+hidden or remote-gated activation, and what is sent. Different criteria or versions can reorder
+this.
+
+**VS Code extensions** (same criteria, extension bundles only): Cline > Command Code > Kilo Code >
+Claude Code > Antigravity. Codex had no VS Code extension installed. Details in
+[docs/FINDINGS.md](docs/FINDINGS.md).
+
 ## Legal and ethical use
 
 This is defensive, read-only research published for transparency. It is not legal, security or
