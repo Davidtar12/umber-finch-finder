@@ -7,7 +7,8 @@ APIs, proxy reads, BitLocker/Defender queries).
 
   python app_inspector.py                 summary of what was found
   python app_inspector.py --detail        add a short snippet per finding
-  python app_inspector.py --json          machine-readable output
+  python app_inspector.py --json          machine-readable output (snippets only with --detail)
+  python app_inspector.py --share         shareable: basenames only, no paths and no snippets
   python app_inspector.py --self-test     checks the scanner on synthetic files
   python app_inspector.py FILE_OR_DIR...  scan only those paths
 
@@ -278,6 +279,7 @@ def main():
         return self_test()
     detail = "--detail" in args
     as_json = "--json" in args
+    share = "--share" in args
     extra = [a for a in args if not a.startswith("--")]
     files = paths_from_args(extra) if extra else default_targets()
     # A literal hit means a string matched. Skip documentation files and this script itself,
@@ -308,9 +310,10 @@ def main():
             continue
         for marker, rec in found.items():
             results.append({
-                "high": marker in high, "file": str(p), "marker": marker,
+                "high": marker in high, "file": (p.name if share else str(p)), "marker": marker,
                 "ascii": rec.get("ascii", 0), "utf16": rec.get("utf-16-le", 0),
-                "snippet": rec.get("snippet", ""),
+                # Snippets are opt-in; --share emits basenames only and no snippets.
+                "snippet": rec.get("snippet", "") if (detail and not share) else "",
             })
     elapsed = time.time() - started
     if as_json:

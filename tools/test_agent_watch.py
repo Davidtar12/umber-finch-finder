@@ -77,6 +77,35 @@ def test_agent_prompt_mention_is_not_a_finding():
     assert aw.find_findings(procs) == []
 
 
+def test_sanitize_redacts_secrets():
+    secret = "sk-" + "test1234"  # built at runtime so no real-looking key is stored here
+    masked = aw.sanitize_cmd(f"curl -H 'Authorization: Bearer {secret}' https://example.com")
+    assert secret not in masked
+    masked = aw.sanitize_cmd("curl --token abcdef")
+    assert "abcdef" not in masked and "<redacted>" in masked
+    assert aw.sanitize_cmd("echo /etc/machine-id") == "echo /etc/machine-id"
+    assert len(aw.sanitize_cmd("x" * 500)) < 200
+    found = aw.find_findings({
+        10: P(10, 0, "/home/u/.local/bin/claude", "claude"),
+        11: P(11, 10, "/usr/bin/cat", "cat /etc/machine-id --token abcdef"),
+    }, include_args=True)
+    assert found and found[0].program == "cat"
+    assert "abcdef" not in found[0].args and found[0].args
+
+
+def test_regex_false_positives():
+    agent = P(10, 0, "/home/u/.local/bin/claude", "claude")
+    cases = [
+        (P(11, 10, "/usr/bin/cat", "cat /etc/machine-id.backup"), False),
+        (P(12, 10, "/usr/bin/grep", "grep /etc/machine-id notes.txt"), False),
+        (P(13, 10, "/usr/bin/cat", "cat /etc/machine-id"), True),
+        (P(14, 10, "/usr/bin/grep", "grep -r foo /etc/machine-id"), True),
+    ]
+    for proc, expect in cases:
+        got = bool(aw.find_findings({10: agent, proc["pid"]: proc}))
+        assert got == expect, (proc["cmd"], got, expect)
+
+
 def test_compose_and_cooldown():
     procs = {
         10: P(10, 0, "/home/u/.local/bin/claude", "claude"),
@@ -85,7 +114,10 @@ def test_compose_and_cooldown():
     found = aw.find_findings(procs)
     assert len(found) == 1
     subject, body = aw.compose(found)
-    assert "Claude Code" in subject and "cat /etc/machine-id" in body and "identifier" in body
+    assert "Claude Code" in subject and "identifier" in body
+    assert "cat /etc/machine-id" not in body and "cat" in body  # args are opt-in
+    subject2, body2 = aw.compose(aw.find_findings(procs, include_args=True))
+    assert "cat /etc/machine-id" in body2 and "Command:" in body2
     now = 1_000_000
     f = found[0]
     assert len(aw.due(found, {}, now)) == 1

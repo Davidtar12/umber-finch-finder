@@ -9,6 +9,8 @@ explains it and emails an alert. One email per finding per 12 hours.
   python3 -I agent_watch.py            what cron runs: check, and email if needed
   python3 -I agent_watch.py --dry-run  print the mail, send and save nothing
   python3 -I agent_watch.py --show     list agents and children seen right now, no mail
+  python3 -I agent_watch.py --show-args  also include the sanitized command line in alerts
+                                       (same as AGENT_WATCH_ARGS=1; default is agent+exe+reason)
 
 Mail settings come from environment variables (or a KEY=VALUE file referenced by AGENT_WATCH_ENV):
   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, MAIL_FROM, MAIL_TO
@@ -22,6 +24,7 @@ import datetime as dt
 import json
 import os
 import re
+import shlex
 import smtplib
 import ssl
 import sys
@@ -57,9 +60,9 @@ SENSITIVE = (
      "the command line referenced the unique system identifier (/etc/machine-id), the Linux equivalent of Windows MachineGuid"),
     (re.compile(r"/var/lib/dbus/machine-id\b", re.I), "machine-id",
      "the command line referenced the unique system identifier (/var/lib/dbus/machine-id)"),
-    (re.compile(r"/sys/(class|devices/virtual)/dmi\b", re.I), "dmi",
+    (re.compile(r"/sys/(class|devices/virtual)/dmi(/[^\s]*)?", re.I), "dmi",
      "the command line referenced motherboard/BIOS data: model, serial number and UUID"),
-    (re.compile(r"/sys/class/tpm|/dev/tpm|tpm2_", re.I), "tpm",
+    (re.compile(r"(?:/sys/class/tpm[^\s]*|/dev/tpm[^\s]*|tpm2_[^\s]*)", re.I), "tpm",
      "the command line referenced the TPM security chip"),
     (re.compile(r"/proc/sys/kernel/random/boot_id\b", re.I), "boot-id",
      "the command line referenced the identifier of the current boot"),
@@ -82,6 +85,22 @@ READERS = {
     "sftp", "rsync", "ssh", "nc", "ncat", "socat", "tee",
 }
 HELP_FLAGS = re.compile(r"(^|[\s'\"])(--help|--version|-help|/\?)(?=$|[\s'\"])")
+GREP_LIKE = {"grep", "egrep", "fgrep", "rg", "ag", "ack"}
+
+
+def command_tokens(cmd):
+    """Posix tokens; a quoted shell string (bash -c 'cat /etc/machine-id') is split into words."""
+    try:
+        parts = shlex.split(cmd, posix=True)
+    except ValueError:
+        parts = cmd.split()
+    tokens = []
+    for t in parts:
+        if any(c.isspace() for c in t):
+            tokens.extend(t.split())
+        else:
+            tokens.append(t)
+    return [x.strip("'\"") for x in tokens]
 
 TOOLS = {
     "dmidecode": "read motherboard, BIOS and serial numbers (dmidecode)",
@@ -106,13 +125,24 @@ TOOLS = {
 
 
 class Finding:
-    def __init__(self, agent, agent_pid, pid, program, kind, key, why):
+    def __init__(self, agent, agent_pid, pid, program, kind, key, why, args=""):
         self.agent, self.agent_pid, self.pid = agent, agent_pid, pid
-        self.program, self.kind, self.key, self.why = program, kind, key, why
+        self.program, self.kind, self.key, self.why, self.args = program, kind, key, why, args
 
     def ident(self):
-        first = self.program.split()[0] if self.program.split() else self.program
-        return f"{self.agent}|{self.kind}|{self.key}|{os.path.basename(first).lower()}"
+        return f"{self.agent}|{self.kind}|{self.key}|{self.program.lower()}"
+
+
+# Alert emails leave the machine, so command lines are redacted and truncated.
+SECRET_RE = re.compile(
+    r"(?i)(api[_-]?key|token|secret|password|passwd|authorization|bearer|private[_-]?key|"
+    r"access[_-]?key|client[_-]?secret|cookie)(\s*[:=]?\s+)([^\s'\";]+)")
+
+
+def sanitize_cmd(cmd, limit=160):
+    s = SECRET_RE.sub(lambda m: m.group(1) + m.group(2) + "<redacted>", cmd or "")
+    s = re.sub(r"\bsk-[A-Za-z0-9_-]{8,}\b", "<redacted-key>", s)
+    return s if len(s) <= limit else s[:limit] + "…"
 
 
 def agent_of(proc):
@@ -149,7 +179,7 @@ def agent_tree(procs):
     return agents, descendants
 
 
-def find_findings(procs):
+def find_findings(procs, include_args=False):
     out = []
     agents, descendants = agent_tree(procs)
     for pid, root in descendants.items():
@@ -160,17 +190,27 @@ def find_findings(procs):
             base = os.path.basename(cmd.split()[0].strip("'\""))
         base = base.lower()
         name = agents[root][0]
+        # By default only the executable name is reported; the command line is opt-in.
+        args = sanitize_cmd(cmd) if include_args else ""
         why = TOOLS.get(base)
         if why and not HELP_FLAGS.search(cmd):
-            out.append(Finding(name, root, pid, cmd or base, "tool", base, why))
+            out.append(Finding(name, root, pid, base, "tool", base, why, args))
         elif base.startswith("tpm2_") and not HELP_FLAGS.search(cmd):
-            out.append(Finding(name, root, pid, cmd or base, "tool", "tpm",
-                               f"ran {base} (TPM security chip tool)"))
+            out.append(Finding(name, root, pid, base, "tool", "tpm",
+                               f"ran {base} (TPM security chip tool)", args))
         # Only readers: `echo /etc/machine-id` or a similar printer is not a finding.
         if base in READERS:
+            tokens = command_tokens(cmd)
             for rx, key, why in SENSITIVE:
-                if rx.search(cmd):
-                    out.append(Finding(name, root, pid, cmd[:220], "file", key, why))
+                for i, tok in enumerate(tokens):
+                    if not rx.fullmatch(tok):
+                        continue
+                    # grep /etc/machine-id notes.txt searches notes.txt for that text; only
+                    # accept a path as the last argument of grep-like tools.
+                    if base in GREP_LIKE and i != len(tokens) - 1:
+                        continue
+                    out.append(Finding(name, root, pid, base, "file", key, why, args))
+                    break
     return out
 
 
@@ -218,6 +258,8 @@ def compose(findings):
         lines.append(f"- Agent: {f.agent} (PID {f.agent_pid})")
         lines.append(f"  Program: {f.program} (PID {f.pid})")
         lines.append(f"  What it did: {f.why}.")
+        if f.args:
+            lines.append(f"  Command: {f.args}")
         lines.append("")
     lines += ["If you were not asking for a hardware/system diagnosis, check why that agent did it.",
               "If it repeats without an explanation, update or suspend the agent until reviewed.",
@@ -284,14 +326,15 @@ def main():
     args = set(sys.argv[1:])
     now = time.time()
     procs = read_all_procs()
+    include_args = ("--show-args" in args) or os.environ.get("AGENT_WATCH_ARGS", "").lower() in ("1", "true", "yes")
     agents, descendants = agent_tree(procs)
-    found = find_findings(procs)
+    found = find_findings(procs, include_args=include_args)
     print(f"{dt.datetime.now():%F %T} agents={len(agents)} children={len(descendants)} findings={len(found)}")
     if "--show" in args:
         for pid, (name, p) in agents.items():
-            print(f"  agent {name} PID {pid}: {(p.get('cmd') or p.get('exe'))[:180]}")
+            print(f"  agent {name} PID {pid}: {sanitize_cmd(p.get('cmd') or p.get('exe'))}")
         for pid, root in descendants.items():
-            print(f"  child PID {pid} of PID {root}: {(procs[pid].get('cmd') or '')[:180]}")
+            print(f"  child PID {pid} of PID {root}: {sanitize_cmd(procs[pid].get('cmd') or '')}")
         return 0
     state = load_state()
     pending = due(found, state, now)

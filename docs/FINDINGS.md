@@ -185,8 +185,8 @@ keyboard hooks or input counting.
 - Reading registry/TPM at runtime requires admin-level sensors; Sysmon does not log registry reads.
 - The Linux watcher matches command lines, so its alerts say "command line references" rather than
   "read"; `echo /etc/machine-id` is ignored, real readers and non-help tool runs are flagged. It
-  can miss short-lived or in-process operations, and alert emails include the command arguments
-  (which may contain sensitive data).
+  can miss short-lived or in-process operations, and alert emails include a **sanitized, truncated
+  command line** (secret-like values are redacted).
 - Permission notes are typical defaults and can vary with configuration.
 
 ## 5. Sources

@@ -29,12 +29,16 @@ python tools/app_inspector.py
 python tools/app_inspector.py --detail
 python tools/app_inspector.py --self-test
 python tools/app_inspector.py --json
+# shareable output: basenames only, no paths and no snippets
+python tools/app_inspector.py --share
 # scan specific files or folders on any OS
 python tools/app_inspector.py /path/to/resources/app.asar
 
 # Linux: watch coding agents (run every minute from cron)
 python3 -I tools/agent_watch.py --show
 python3 -I tools/agent_watch.py --dry-run
+# optional: include the sanitized command line in alerts
+python3 -I tools/agent_watch.py --show-args --dry-run
 ```
 
 Tests: `python tools/test_app_inspector.py` and `python tools/test_agent_watch.py`.
@@ -98,6 +102,23 @@ this. Neither ranking establishes which product collects the most information.
 **VS Code extensions** (same criteria, extension bundles only): Cline > Command Code > Kilo Code >
 Claude Code > Antigravity. Codex had no VS Code extension installed. Details in
 [docs/FINDINGS.md](docs/FINDINGS.md).
+
+## Privacy
+
+- **Static scanner (`app_inspector.py`)**: standard library only; reads local files for marker
+  strings and never executes them. The only subprocess is a read-only `Get-AppxPackage` PowerShell
+  query on Windows. No network, no uploads, no writes outside your temp directory, no persistence.
+- **Linux watcher (`agent_watch.py`)**: reads `/proc`, your config and a local state file only.
+  Outbound traffic is limited to the **SMTP alert email** you configure (`SMTP_*`, `MAIL_FROM`,
+  `MAIL_TO`), and it happens only when a finding is new. Alert bodies contain the agent name, PID,
+  executable name and reason **by default**; including the full command line is opt-in
+  (`--show-args` or `AGENT_WATCH_ARGS=1`) and is always redacted and truncated — secret-like
+  values (tokens, keys, passwords, bearer credentials, sk-* keys) are removed before sending.
+  SMTP settings come from environment variables or the file named by `AGENT_WATCH_ENV`. Cron
+  registration is something you add yourself; the tool does not self-install.
+- **Scanner output**: full paths are shown by default. Use `--share` for a report with basenames
+  only and no snippets; in JSON, snippets are opt-in with `--detail` (empty otherwise).
+- Nothing else leaves the machine: no analytics, no external endpoints, no third-party packages.
 
 ## Legal and ethical use
 

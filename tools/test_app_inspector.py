@@ -43,6 +43,24 @@ def test_docs_and_self_are_skipped():
         assert data["files_scanned"] == 0 and data["findings"] == [], data
 
 
+def test_json_snippet_opt_in_and_share_mode():
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t)
+        (d / "a.bin").write_bytes(b"private-context umber-finch")
+        r = subprocess.run([sys.executable, str(HERE / "app_inspector.py"), "--json", str(d)],
+                           capture_output=True, text=True, timeout=60)
+        data = json.loads(r.stdout)
+        assert data["findings"] and data["findings"][0]["snippet"] == ""
+        r = subprocess.run([sys.executable, str(HERE / "app_inspector.py"), "--json", "--detail", str(d)],
+                           capture_output=True, text=True, timeout=60)
+        data = json.loads(r.stdout)
+        assert data["findings"][0]["snippet"]
+        r = subprocess.run([sys.executable, str(HERE / "app_inspector.py"), "--json", "--share", str(d)],
+                           capture_output=True, text=True, timeout=60)
+        data = json.loads(r.stdout)
+        assert data["findings"][0]["file"] == "a.bin" and data["findings"][0]["snippet"] == ""
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
