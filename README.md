@@ -1,0 +1,79 @@
+# Agent Privacy Audit
+
+Read-only checks for **what AI coding agents and desktop AI apps can inspect or send about your
+machine**.
+
+This repository grew out of an independent investigation (December 2026) into device-inspection
+code shipped in Claude Desktop — publicly nicknamed *Umber Finch* — and whether other coding
+agents do similar things. It contains the detection tools and a sanitized summary of the findings.
+
+> Independent project. Not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI,
+> Google, Microsoft, DeepSeek, Command Code or any other vendor. Names identify the software only.
+> Read [DISCLAIMER.md](DISCLAIMER.md) and [LICENSE](LICENSE) before using or citing anything here.
+
+## Contents
+
+| Path | What it is |
+|---|---|
+| `tools/app_inspector.py` | Scans installed Electron apps (`app.asar`, Store packages), agent binaries and `command-code` JS for known inspection modules (`umber-finch`, `umberFinch`, `device_check_token`) and generic device-fingerprinting capabilities (`MachineGuid`, `SQMClient`, WMI hardware classes, TPM, global keyboard APIs, `ProxyEnable`, BitLocker/Defender queries...). Read-only. Finds targets on Windows; pass any file or folder on any OS. |
+| `tools/agent_watch.py` | Linux cron watcher: detects when Claude Code, Codex, Antigravity, Cline or Command Code (or their child processes) read `/etc/machine-id`, DMI/BIOS, TPM, boot id, MAC/ARP, disk serials, or run inspection tools such as `dmidecode`, `lshw`, `tpm2_*`, `xev`. Explains each finding and emails an alert. |
+| `docs/FINDINGS.md` | Findings summary (2026-12-28): the Umber Finch protocol and fields, what other tested agents do, what generic markers mean, permissions needed, limits. No personal data. |
+
+## Quick start
+
+```bash
+# Static scan of installed apps (read-only)
+python tools/app_inspector.py
+python tools/app_inspector.py --detail
+python tools/app_inspector.py --self-test
+python tools/app_inspector.py --json
+# scan specific files or folders on any OS
+python tools/app_inspector.py /path/to/resources/app.asar
+
+# Linux: watch coding agents (run every minute from cron)
+python3 -I tools/agent_watch.py --show
+python3 -I tools/agent_watch.py --dry-run
+```
+
+Tests: `python tools/test_app_inspector.py` and `python tools/test_agent_watch.py`.
+
+### Alerts for agent_watch.py
+
+Set SMTP settings as environment variables, or put them in a `KEY=VALUE` file and point
+`AGENT_WATCH_ENV` at it:
+
+```
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USER=...
+SMTP_PASSWORD=...
+MAIL_FROM=alerts@example.com
+MAIL_TO=you@example.com
+```
+
+Optional: `AGENT_WATCH_STATE` (default `~/.local/state/agent-watch/state.json`). Alerts are
+deduplicated per finding for 12 hours; if sending fails, state is not saved so the next run retries.
+
+Cron example:
+
+```
+* * * * * /usr/bin/python3 -I /opt/agent-privacy-audit/tools/agent_watch.py >> /var/log/agent-watch.log 2>&1
+```
+
+## Reading the results
+
+- **High-confidence markers** (`umber-finch`, `umberFinch`, `device_check_token`) identify a
+  specific known module. They mean the capability is present in the package, not that it ran.
+- **Generic markers** are capability indicators, often from libraries (OpenTelemetry,
+  `systeminformation`, proxy resolvers). They are not proof of misuse; use `--detail` to see the
+  surrounding code and check whether the app's own code calls them.
+- Nothing here proves absence of other collection: static scans cannot see server-side activation,
+  network payloads, or code running in memory.
+
+## Legal and ethical use
+
+This is defensive, read-only research published for transparency. It is not legal, security or
+compliance advice; findings describe specific versions observed at the dates stated and may be
+wrong or outdated. Use it only on machines you own or are authorized to test. There are no
+exploits, bypasses or anti-detection instructions here. See [DISCLAIMER.md](DISCLAIMER.md) and
+[LICENSE](LICENSE) (MIT, no warranty). Corrections are welcome via issues.
