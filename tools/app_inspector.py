@@ -124,6 +124,51 @@ def _store_asars():
         return []
 
 
+def _js_under(root, max_depth, max_size=8 * 1024 * 1024):
+    out = []
+    root = Path(root)
+    if not root.exists():
+        return out
+
+    def walk(d, depth):
+        try:
+            with os.scandir(d) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir():
+                            if entry.name != "node_modules" and depth < max_depth:
+                                walk(Path(entry.path), depth + 1)
+                        elif entry.is_file() and entry.name.lower().endswith((".js", ".mjs", ".cjs")) \
+                                and entry.stat().st_size <= max_size:
+                            out.append(Path(entry.path))
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+    walk(root, 0)
+    return out
+
+
+def _vscode_agent_extensions(home):
+    ext = home / ".vscode" / "extensions"
+    out = []
+    for pattern in ("anthropic.claude-code-*", "saoudrizwan.claude-dev-*", "kilocode.kilo-code-*",
+                    "commandcode.commandcode-vscode-*", "google.google-antigravity-*",
+                    "openai.*", "*codex*"):
+        for d in ext.glob(pattern):
+            try:
+                pj = json.loads((d / "package.json").read_text(encoding="utf-8"))
+                main = pj.get("main")
+                if main:
+                    p = (d / main).resolve()
+                    if p.is_file() and p.stat().st_size <= 40 * 1024 * 1024:
+                        out.append(p)
+            except (OSError, ValueError):
+                pass
+    return out
+
+
 def default_targets():
     found = []
     home = Path.home()
@@ -150,6 +195,12 @@ def default_targets():
                         found.append(p)
                 except OSError:
                     pass
+        qwen_lib = la / "qwen-code" / "qwen-code" / "lib"
+        found += _js_under(qwen_lib, 2)
+        pi_releases = home / ".pi" / "agent" / "install" / "releases"
+        for pi_dist in pi_releases.glob("*/node_modules/@earendil-works/pi-coding-agent/dist"):
+            found += _js_under(pi_dist, 3)
+        found += _vscode_agent_extensions(home)
     elif sys.platform == "darwin":
         for root in (Path("/Applications"), home / "Applications"):
             if root.exists():
@@ -159,7 +210,7 @@ def default_targets():
                     str(home / ".local/share/*/resources/*.asar"),
                     str(home / ".config/*/resources/*.asar")):
             found += [Path(p) for p in glob.glob(pat)]
-        for name in ("claude", "codex", "agy", "cline", "commandcode"):
+        for name in ("claude", "codex", "agy", "cline", "commandcode", "qwen", "pi"):
             for base in (home / ".local/bin", home / ".local/share", home / ".npm-global/bin", Path("/usr/local/bin")):
                 p = base / name
                 try:

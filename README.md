@@ -17,8 +17,8 @@ summary of the findings.
 
 | Path | What it is |
 |---|---|
-| `tools/app_inspector.py` | Scans installed Electron apps (`app.asar`, Store packages), agent binaries and `command-code` JS for known inspection modules (`umber-finch`, `umberFinch`, `device_check_token`) and generic device-fingerprinting capabilities (`MachineGuid`, `SQMClient`, WMI hardware classes, TPM, global keyboard APIs, `ProxyEnable`, BitLocker/Defender queries...). Read-only. Finds targets on Windows; pass any file or folder on any OS. |
-| `tools/agent_watch.py` | Linux cron watcher: detects when Claude Code, Codex, Antigravity, Cline or Command Code (or their child processes) read `/etc/machine-id`, DMI/BIOS, TPM, boot id, MAC/ARP, disk serials, or run inspection tools such as `dmidecode`, `lshw`, `tpm2_*`, `xev`. Explains each finding and emails an alert. |
+| `tools/app_inspector.py` | Scans installed Electron apps (`app.asar`, Store packages), agent binaries, VS Code agent extensions and `command-code`/Qwen Code/Pi packages for known inspection modules (`umber-finch`, `umberFinch`, `device_check_token`) and generic device-fingerprinting capabilities (`MachineGuid`, `SQMClient`, WMI hardware classes, TPM, global keyboard APIs, `ProxyEnable`, BitLocker/Defender queries...). Read-only. Finds targets on Windows; pass any file or folder on any OS. |
+| `tools/agent_watch.py` | Linux cron watcher: detects when Claude Code, Codex, Antigravity, Cline, Command Code, Qwen Code or Pi (or their child processes) read `/etc/machine-id`, DMI/BIOS, TPM, boot id, MAC/ARP, disk serials, or run inspection tools such as `dmidecode`, `lshw`, `tpm2_*`, `xev`. Explains each finding and emails an alert. |
 | `docs/FINDINGS.md` | Findings summary (2026-12-28): the Umber Finch protocol and fields, what other tested agents do, what generic markers mean, permissions needed, limits. No personal data. |
 
 ## Quick start

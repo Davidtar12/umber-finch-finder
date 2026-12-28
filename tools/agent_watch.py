@@ -1,7 +1,7 @@
 """Watch coding agents on a Linux host for device-inspection behaviour (Umber Finch-like).
 
 Run every minute from cron. It reads /proc and checks whether Claude Code, Codex, Antigravity,
-Cline or Command Code (or a child process of theirs) is reading machine identifiers or hardware
+Cline, Command Code, Qwen Code or Pi (or a child process of theirs) is reading machine identifiers or hardware
 data, or running inspection tools such as dmidecode, tpm2_* or xev. When it finds something it
 explains it and emails an alert. One email per finding per 12 hours.
 
@@ -38,6 +38,7 @@ EXE_NAMES = {
     "claude": "Claude Code", "claude-code": "Claude Code", "codex": "Codex",
     "agy": "Antigravity", "antigravity": "Antigravity", "cline": "Cline",
     "commandcode": "Command Code", "command-code": "Command Code", "command_code": "Command Code",
+    "qwen": "Qwen Code", "qwen-code": "Qwen Code", "pi": "Pi", "pi-coding-agent": "Pi",
 }
 SCRIPT_PATTERNS = (
     ("Claude Code", re.compile(r"@anthropic-ai/claude-code|/claude-code/cli\.", re.I)),
@@ -45,6 +46,8 @@ SCRIPT_PATTERNS = (
     ("Antigravity", re.compile(r"antigravity", re.I)),
     ("Cline", re.compile(r"(^|/)cline(/|$)|cline-cli|cline-mcp", re.I)),
     ("Command Code", re.compile(r"command[-_]?code", re.I)),
+    ("Qwen Code", re.compile(r"@qwen-code/qwen-code|/qwen-code/(lib/)?cli\.(js|mjs)|qwen-code/lib/cli", re.I)),
+    ("Pi", re.compile(r"@earendil-works/pi-coding-agent|pi-coding-agent/dist/|pi-launcher\.js", re.I)),
 )
 
 # (pattern, key, what it means in plain English)

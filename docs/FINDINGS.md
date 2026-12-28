@@ -69,6 +69,8 @@ run for days. Whether the module executed there is therefore unverified.
 | **DeepSeek Harness** (asar 233 MB) | OpenTelemetry + product analytics: events carry `device_id` (local device-grant id, not MachineGuid), `user_id`, `app_version`, host snapshot (`os_version_full`, `os_build`, `os_arch`, `cpu_physical_core_count`). `auth_exchange` sends `device_id`, `device_model` (`platform-arch`) and `os_version`. The `@opentelemetry/resources` `getMachineId-win.js` (reads MachineGuid via `reg.exe`) is bundled but the app's own code does not reference `hostDetector`. | No TPM, BitLocker, Defender, input or hooks |
 | **Antigravity** (IDE + hub) | IDE `main.js` contains VS Code-style `machineId` code reading `Software\Microsoft\SQMClient` and VM MAC OUIs. `app.asar` (8 MB) uses `rawKeyDown`/`keyDown` only in browser-stream / computer-actuator code (CDP input injection into the browser it controls). `agy.exe` contains the strings `MachineGuid` and `Cryptography` (×2), `ProxyEnable` (×4), and a user32 import-name list including `GetAsyncKeyState`/`SetWindowsHookEx`; no usage context was established. | No TPM, BitLocker or Defender strings |
 | **Codex** (Store 26.1218.6710.0, asar 28 MB) | No MachineGuid, SQM, Win32_BIOS, TPM, BitLocker, Defender or GetAsyncKeyState matches; only the word "fingerprint" in biometrics/PDF contexts. | None found |
+| **Qwen Code** (0.27.0) | Bundles `_QwenLogger`: usage statistics go to `gb4w8c3ygj-default-sea.rum.aliyuncs.com` (Alibaba Cloud RUM) with a persistent installation ID read from `~/.qwen/installation_id`, a session id and `user-<installationId>`; enabled by default (`privacy.usageStatisticsEnabled ?? true`), overridden by `QWEN_USAGE_STATISTICS_ENABLED`. Public tests also saw model, provider base URL, kernel version and auth type; no prompts/code. OTel machine-id helper bundled. `telemetry.enabled=false` alone does not stop it. | No TPM, BitLocker, Defender, input or hooks |
+| **Pi** (1.5.0) | `enableInstallTelemetry` defaults true: anonymous install/update ping to `https://pi.dev/api/report-install` (version) unless `PI_TELEMETRY` or `PI_OFFLINE`; `enableAnalytics` default false. `deviceId` is a random UUID in `~/.pi/agent/settings.json`, created only when a provider sign-in needs it (sent to OpenAI ChatGPT sign-in as agent host id; stripped from bug reports). No hardware ids. | No TPM, BitLocker, Defender, input or hooks |
 | **Claude Code** (native `claude.exe` of the extension) | One `MachineGuid` string; API error codes including `device_check_unavailable`; no local device-check implementation observed. A public disclosure (not verified in this scan) lists device/account/session IDs, workspace/git metadata and CPU/RAM telemetry. | No TPM/BitLocker/Defender strings |
 | Other apps | opencode bundles the OpenTelemetry `getMachineId-win.js`; Anytype and Western Digital Discovery bundle `systeminformation` (`osinfo.js` reads MachineGuid and `Win32_ComputerSystemProduct`); VS Code `node_modules.asar` has a proxy resolver reading `ProxyEnable`; Claude `ion-dist.asar` contains `ProxyEnable`. | Library-level only |
 
@@ -82,11 +84,38 @@ order; it covers only the versions above and is not exhaustive. Each claim and i
 table above; items marked "public disclosure" were not independently confirmed here.
 
 Claude Desktop / Umber Finch > Command Code CLI > Antigravity > Claude Code (per public
-disclosure, not independently verified here) > DeepSeek Harness > Codex.
+disclosure, not independently verified here) > Qwen Code > DeepSeek Harness > Pi > Codex.
 
 The facts are the observations in sections 1–3 (strings, code paths, versions, dates); the ranking
 is fair comment/opinion based on those facts and the stated criteria. If you believe a statement
 is inaccurate, open an issue; verified corrections will be made and recorded in git history.
+
+### VS Code extensions (installed versions, 2026-12-28)
+
+Findings from the extension bundles themselves (agents that ship a CLI binary also carry the
+binary findings above). Codex had no VS Code extension installed; only its Store app was
+inspected. Editorial order, most to least capability observed:
+
+1. **Cline** (`saoudrizwan.claude-dev` 4.1.30): bundles `node-machine-id` (`REG.exe QUERY ...
+   Cryptography /v MachineGuid`, `/etc/machine-id` fallback) as `machineId`; PostHog client with
+   `host: https://data.cline.bot` in extension and webview; telemetry on by default per public
+   docs; Sentry present.
+2. **Command Code** (`commandcode.commandcode-vscode` 0.2.7): `dist/extension.js` contains the same
+   `buildMachineFingerprint` / `recordCliFingerprint` as the CLI (salted hashes of MachineGuid,
+   MACs, OS user, hostname, git email, plus platform/CPU/RAM/timezone) and `commandcode.ai`
+   endpoints.
+3. **Kilo Code** (`kilocode.kilo-code` 7.11.3): extension sets `KILO_TELEMETRY_HOST_DISABLED` from
+   VS Code's `isTelemetryEnabled`; endpoints include `api.kilo.ai`, `app.kilo.ai` and
+   `ingest.kilosessions.ai`; no MachineGuid read found in the extension bundle; the bundled
+   `bin/kilo.exe` has a `machineId` field.
+4. **Claude Code** (`anthropic.claude-code` 2.1.358): the extension uses VS Code's
+   `env.machineId` for experiment gates and has no device SDK; telemetry lives in the native
+   `claude.exe` (row above).
+5. **Antigravity** (`google.google-antigravity` 1.14.0): no MachineGuid/SQM/WMI markers; the
+   bundle is a bridge with Codeium/Jetski protobuf code.
+
+This order is opinion based on the same criteria as above; facts are the code references in this
+section.
 
 ## 3. What the generic markers mean
 
@@ -124,3 +153,9 @@ keyboard hooks or input counting.
 - Tom's Hardware, "Anthropic disables hidden Claude Desktop device-inspection test following 'spyware' accusations", 2026-12-28
 - Anthropic issue thread: https://github.com/anthropics/claude-code/issues/121066
 - Addy Osmani (Anthropic) on X, 2026-12-27: https://x.com/addyosmani/status/2137276318526148657
+- Qwen Code terms/privacy: https://qwenlm.github.io/qwen-code-docs/en/users/support/tos-privacy
+- AgenticBench, Qwen Code installation ID tests: https://agenticbench.org/qwen-code-usage-statistics.html
+- Qwen Code issue 15478 (usage statistics default): https://github.com/QwenLM/qwen-code/issues/15478
+- Pi privacy policy: https://pi.dev/privacy
+- Pi settings docs: https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/settings.md
+- Pi telemetry audit: https://github.com/millZach/ai-agent-telemetry-audit/blob/main/audits/pi.md

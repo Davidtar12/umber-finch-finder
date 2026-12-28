@@ -22,6 +22,10 @@ def test_agents():
         (P(5, 0, "/home/u/.gemini/bin/agy", "/home/u/.gemini/bin/agy"), "Antigravity"),
         (P(6, 0, "/usr/bin/node", "node /opt/cline/server.js"), "Cline"),
         (P(7, 0, "/usr/bin/node", "node /opt/command-code/dist/cli.js"), "Command Code"),
+        (P(10, 0, "/usr/lib/node_modules/@qwen-code/qwen-code/lib/cli.js", "node /usr/lib/node_modules/@qwen-code/qwen-code/lib/cli.js"), "Qwen Code"),
+        (P(11, 0, "/home/u/.local/bin/qwen", "qwen --version"), "Qwen Code"),
+        (P(12, 0, "/usr/bin/node", "node /home/u/.pi/agent/install/releases/1.5.0/node_modules/@earendil-works/pi-coding-agent/dist/main.js"), "Pi"),
+        (P(13, 0, "/home/u/.pi/agent/bin/pi", "pi"), "Pi"),
         (P(8, 0, "/usr/bin/python3", "python3 server.py"), None),
         (P(9, 0, "/usr/bin/vim", "vim notes.md"), None),
     ]
