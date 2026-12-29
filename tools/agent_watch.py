@@ -151,10 +151,10 @@ def agent_of(proc):
         base = os.path.basename(value or "").lower()
         if base in EXE_NAMES:
             return EXE_NAMES[base]
-    for token in (proc.get("cmd") or "").split()[:2]:
+    for index, token in enumerate((proc.get("cmd") or "").split()[:2]):
         low = token.lower()
         base = os.path.basename(low)
-        if base in EXE_NAMES:
+        if index == 0 and base in EXE_NAMES:
             return EXE_NAMES[base]
         for name, rx in SCRIPT_PATTERNS:
             if rx.search(low):

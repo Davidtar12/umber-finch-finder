@@ -281,11 +281,11 @@ def default_targets():
         found += _asar_under(pf, 4)
         found += _asar_under(pf86, 4)
         found += _store_asars()
-        # The desktop installer bundles a CLI that need not appear on PATH.
         for root in (la / "Programs", pf, pf86):
-            opencode_cli = root / "ai.opencode.desktop" / "resources" / "opencode-cli.exe"
-            if opencode_cli.is_file():
-                found.append(opencode_cli)
+            desktop = root / "ai.opencode.desktop"
+            for binary in (desktop / "OpenCode.exe", desktop / "resources" / "opencode-cli.exe"):
+                if binary.is_file():
+                    found.append(binary)
         ext = home / ".vscode" / "extensions"
         for pat in ("anthropic.claude-code-*/resources/native-binary/claude.exe",
                     "kilocode.kilo-code-*/bin/kilo.exe"):
@@ -395,7 +395,9 @@ def main():
             parser.error("--version requires a numeric version such as 20.3155.1")
         if selected.revision is not None and not re.fullmatch(r"[0-9a-fA-F]{7,64}", selected.revision):
             parser.error("--revision requires a full or abbreviated Git commit hash")
-        if selected.claude_history:
+        if selected.claude_history is not None:
+            if not selected.claude_history:
+                parser.error("--claude-history requires a nonempty folder path")
             if selected.revision:
                 parser.error("--revision requires --evidence")
             result = claude_history(selected.claude_history, selected.version)

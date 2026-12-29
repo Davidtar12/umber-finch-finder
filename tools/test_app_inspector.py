@@ -125,7 +125,8 @@ def test_windows_default_scan_includes_opencode_desktop_and_cli():
         standalone.parent.mkdir(parents=True)
         archive = resources / "app.asar"
         backend = resources / "opencode-cli.exe"
-        for path in (standalone, archive, backend):
+        launcher = resources.parent / "OpenCode.exe"
+        for path in (standalone, archive, backend, launcher):
             path.touch()
         unrelated = resources / "other.exe"
         unrelated.touch()
@@ -135,8 +136,17 @@ def test_windows_default_scan_includes_opencode_desktop_and_cli():
                 patch.object(ai.sys, "platform", "win32"), \
                 patch.object(ai, "_store_asars", return_value=[]):
             targets = ai.default_targets()
-        assert all(targets.count(path) == 1 for path in (standalone, archive, backend))
+        assert all(targets.count(path) == 1 for path in (standalone, archive, backend, launcher))
         assert unrelated not in targets
+
+
+def test_share_rejects_empty_claude_history_path():
+    result = subprocess.run([sys.executable, str(HERE / "app_inspector.py"),
+                             "--claude-history", "", "--share"],
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 2
+    assert "--claude-history requires a nonempty folder path" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def test_markers_shape():

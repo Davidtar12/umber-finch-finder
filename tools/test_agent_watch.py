@@ -40,6 +40,8 @@ def test_opencode_children_are_checked():
             2: P(2, 1, "/usr/bin/cat", "cat /etc/machine-id"),
             3: P(3, 0, "/opt/opencode-helper", "opencode-helper"),
             4: P(4, 3, "/usr/bin/cat", "cat /etc/machine-id"),
+            5: P(5, 0, "/usr/bin/vim", f"vim {exe}"),
+            6: P(6, 5, "/usr/bin/cat", "cat /etc/machine-id"),
         }
         assert [(finding.agent, finding.pid) for finding in aw.find_findings(procs)] == [("OpenCode", 2)]
 

@@ -112,7 +112,7 @@ Cron example:
 - **Command Code CLI.** The installed 1.100.3 bundle contains code that builds a fingerprint and
   prepares an authenticated request when telemetry is enabled. Delivery remains untested.
 - **OpenCode Desktop.** The Windows 2.2.5 package includes a Windows machine-ID helper. The default
-  scanner checks its app archive and the CLI bundled with the desktop install.
+  scanner checks its desktop executable, app archive and bundled CLI.
 - **Other agents and extensions.** The findings identify which installed versions and files we
   inspected and what we found in them. [Full findings](docs/FINDINGS.md)
 
