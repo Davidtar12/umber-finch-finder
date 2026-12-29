@@ -1,10 +1,13 @@
 """Tests for app_inspector.py. Run: python test_app_inspector.py"""
+import io
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
@@ -116,7 +119,7 @@ def test_share_missing_input_warning_hides_path():
         assert "warning" in result.stderr and "PRIVATE_MARKER" not in result.stdout + result.stderr
 
 
-def test_windows_default_scan_includes_opencode_desktop_and_cli():
+def test_windows_default_scan_includes_opencode_packaged_native_files():
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         resources = root / "Programs" / "ai.opencode.desktop" / "resources"
@@ -126,18 +129,99 @@ def test_windows_default_scan_includes_opencode_desktop_and_cli():
         archive = resources / "app.asar"
         backend = resources / "opencode-cli.exe"
         launcher = resources.parent / "OpenCode.exe"
-        for path in (standalone, archive, backend, launcher):
+        helper = resources / "helper.EXE"
+        addon = resources / "app.asar.unpacked" / "node_modules" / "pkg" / "build" / "addon.node"
+        library = addon.with_suffix(".DLL")
+        unrelated = root / "Programs" / "different-app" / "launcher.exe"
+        data = resources / "data.db"
+        expected = (standalone, archive, backend, launcher, helper, addon, library)
+        for path in (*expected, unrelated, data):
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
-        unrelated = resources / "other.exe"
-        unrelated.touch()
-        with patch.dict(os.environ, {"LOCALAPPDATA": temp, "APPDATA": temp,
-                                     "ProgramFiles": temp, "ProgramFiles(x86)": temp}), \
-                patch.object(Path, "home", return_value=root), \
-                patch.object(ai.sys, "platform", "win32"), \
-                patch.object(ai, "_store_asars", return_value=[]):
+        env = {"LOCALAPPDATA": temp, "APPDATA": temp, "ProgramFiles": str(root / "Programs"),
+               "ProgramFiles(x86)": str(root / "Programs")}
+        with (
+            patch.object(os, "environ", env),
+            patch.object(Path, "home", return_value=root),
+            patch.object(ai.sys, "platform", "win32"),
+            patch.object(ai, "_store_targets", return_value=[]),
+        ):
             targets = ai.default_targets()
-        assert all(targets.count(path) == 1 for path in (standalone, archive, backend, launcher))
-        assert unrelated not in targets
+        assert len(targets) == len(expected) and set(targets) == set(expected)
+
+
+def test_windows_store_default_scan_reports_native_only_marker():
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        package = root / "OpenAI.Codex_1.0.0.0_test"
+        app = package / "app"
+        codex_archive = app / "resources" / "app.asar"
+        codex_exe = app / "Codex.exe"
+        codex_addon = (app / "resources" / "app.asar.unpacked" / "node_modules" / "example"
+                       / "build" / "Release" / "native.node")
+        codex_library = codex_addon.with_suffix(".dll")
+        other_app = root / "Other.StoreApp_1.0.0.0_test" / "app"
+        other_archive = other_app / "resources" / "app.asar"
+        runtime_app = root / "OpenAI.CodexPrimaryRuntime_1.0.0.0_test" / "app"
+        ignored = (other_app / "other.exe", runtime_app / "runtime.dll", package / "outside.exe",
+                   app / "resources" / "data.bin")
+        expected = (codex_archive, codex_exe, codex_addon, codex_library, other_archive)
+        for path in (*expected, *ignored):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        for path in (codex_addon, *ignored):
+            path.write_bytes(b"private-context umber-finch")
+
+        ps_output = "\n".join((f"OpenAI.Codex|{app}", f"OpenAI.CodexPrimaryRuntime|{runtime_app}",
+                               f"Other.StoreApp|{other_app}", str(codex_archive), str(other_archive)))
+        ps_result = subprocess.CompletedProcess([], 0, stdout=ps_output)
+        env = {name: str(root / name) for name in ("LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)")}
+        with (
+            patch.object(os, "environ", env),
+            patch.object(Path, "home", return_value=root),
+            patch.object(ai.sys, "platform", "win32"),
+            patch.object(ai.subprocess, "run", return_value=ps_result) as powershell,
+            patch.object(ai.sys, "argv", ["app_inspector.py", "--json", "--share", "--detail"]),
+            io.TextIOWrapper(io.BytesIO(), encoding="utf-8") as output,
+            patch.object(ai.sys, "stdout", output),
+        ):
+            targets = ai.default_targets()
+            assert len(targets) == len(expected) and set(targets) == set(expected)
+            command = powershell.call_args.args[0]
+            assert command[:4] == ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]
+            assert "$_.Name -eq 'OpenAI.Codex'" in command[-1]
+            assert ai.main() == 1
+            output.flush()
+            raw = output.buffer.getvalue().decode("utf-8")
+        result = json.loads(raw)
+        assert result["files_scanned"] == len(expected) and result["unreadable"] == 0
+        assert result["findings"] == [{"high": True, "file": "native.node", "marker": "umber-finch",
+                                       "ascii": 1, "utf16": 0, "snippet": ""}]
+        assert temp not in raw and "private-context" not in raw
+
+
+def test_native_discovery_skips_links_and_reparse_points():
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        reparse_dir = root / "junction"
+        reparse_dir.mkdir()
+        linked_file = root / "link.exe"
+        regular_file = root / "regular.dll"
+        for path in (reparse_dir / "hidden.dll", linked_file, regular_file):
+            path.touch()
+
+        original_lstat = Path.lstat
+
+        def lstat(path):
+            if path == reparse_dir:
+                return SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            if path == linked_file:
+                return SimpleNamespace(st_mode=stat.S_IFLNK)
+            return original_lstat(path)
+
+        with patch.object(Path, "lstat", lstat):
+            assert ai._native_under(root) == [regular_file]
+            assert ai._native_under(reparse_dir) == []
 
 
 def test_share_rejects_empty_claude_history_path():

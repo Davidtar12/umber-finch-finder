@@ -22,6 +22,7 @@ import json
 import os
 import platform
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -199,20 +200,55 @@ def _asar_under(root, max_depth):
     return found
 
 
-def _store_asars():
+def _native_under(root):
+    """Find packaged native files without traversing links or Windows reparse points."""
+    def plain_path(path, is_type):
+        try:
+            info = path.lstat()
+        except OSError:
+            return False
+        return is_type(info.st_mode) and not (
+            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        )
+
+    if not plain_path(root, stat.S_ISDIR):
+        return []
+    found = []
+    for directory, subdirs, files in os.walk(root, followlinks=False):
+        folder = Path(directory)
+        subdirs[:] = [name for name in subdirs if plain_path(folder / name, stat.S_ISDIR)]
+        for name in files:
+            path = folder / name
+            if path.suffix.lower() in (".exe", ".dll", ".node") and plain_path(path, stat.S_ISREG):
+                found.append(path)
+    return found
+
+
+def _store_targets():
     if sys.platform != "win32":
         return []
     ps = ("Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object { "
-          "$r = Join-Path $_.InstallLocation 'app\\resources'; "
+          "$app = Join-Path $_.InstallLocation 'app'; "
+          "if ($_.Name -eq 'OpenAI.Codex') { $_.Name + '|' + $app }; "
+          "$r = Join-Path $app 'resources'; "
           "if (Test-Path -LiteralPath $r) { "
           "Get-ChildItem -LiteralPath $r -Filter '*.asar' -File -ErrorAction SilentlyContinue | "
           "ForEach-Object FullName } }")
     try:
         r = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
                            capture_output=True, text=True, timeout=60)
-        return [Path(l.strip()) for l in r.stdout.splitlines() if l.strip().lower().endswith(".asar")]
     except Exception:
         return []
+    found = []
+    for line in r.stdout.splitlines():
+        name, separator, app = line.strip().partition("|")
+        if separator and name.lower() == "openai.codex":
+            root = Path(app)
+            if root.is_absolute() and root.name.lower() == "app":
+                found += _native_under(root)
+        elif not separator and name.lower().endswith(".asar"):
+            found.append(Path(name))
+    return found
 
 
 def _js_under(root, max_depth, max_size=8 * 1024 * 1024):
@@ -280,12 +316,9 @@ def default_targets():
         found += _asar_under(la / "Programs", 5)
         found += _asar_under(pf, 4)
         found += _asar_under(pf86, 4)
-        found += _store_asars()
+        found += _store_targets()
         for root in (la / "Programs", pf, pf86):
-            desktop = root / "ai.opencode.desktop"
-            for binary in (desktop / "OpenCode.exe", desktop / "resources" / "opencode-cli.exe"):
-                if binary.is_file():
-                    found.append(binary)
+            found += _native_under(root / "ai.opencode.desktop")
         ext = home / ".vscode" / "extensions"
         for pat in ("anthropic.claude-code-*/resources/native-binary/claude.exe",
                     "kilocode.kilo-code-*/bin/kilo.exe"):

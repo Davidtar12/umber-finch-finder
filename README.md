@@ -104,17 +104,29 @@ Cron example:
 - Nothing here proves absence of other collection: static scans cannot see server-side activation,
   network payloads, or code running in memory.
 
-## What we observed
+## Capability ranking (editorial opinion)
 
-- **Claude Desktop.** The Windows Store package 19.56994.1.0 included an Umber Finch payload and
-  code that counts input events in the app window. The local logs inspected later contained no
-  matching worker-start lines. The build associated with those logs is unknown.
-- **Command Code CLI.** The installed 1.100.3 bundle contains code that builds a fingerprint and
-  prepares an authenticated request when telemetry is enabled. Delivery remains untested.
-- **OpenCode Desktop.** The Windows 2.2.5 package includes a Windows machine-ID helper. The default
-  scanner checks its desktop executable, app archive and bundled CLI.
-- **Other agents and extensions.** The findings identify which installed versions and files we
-  inspected and what we found in them. [Full findings](docs/FINDINGS.md)
+I ranked the Windows packages by the range of device data in the code I could trace.
+I gave more weight to code that builds a report or prepares a request than to bundled
+helpers or isolated strings. The order says nothing about how often these features run
+or how much data leaves a machine. [Versions, evidence and limits](docs/FINDINGS.md)
+
+| Rank | App | What I found in the inspected files |
+|---:|---|---|
+| 1 | Claude Desktop | Umber Finch code checks hardware and security settings and counts input events in the app over five seconds. The counters omit typed characters. |
+| 2 | Command Code CLI | Combines machine, network and user identifiers into a fingerprint and prepares an authenticated request when telemetry is enabled. |
+| 3 | Antigravity | Helpers read a Windows SQM ID and hash network addresses. I couldn't establish whether they feed a single identifier. |
+| 4 | DeepSeek Harness | Event fields include a device grant ID, OS build, architecture and CPU core count. |
+| 5 | Qwen Code | Usage reporting code prepares requests with a persistent installation ID and a session ID. |
+| 6 | **OpenCode Desktop** | The bundled CLI contains a Windows registry query for `MachineGuid` and the path `/etc/machine-id`. The app bundles an OpenTelemetry machine-ID helper. |
+| 7 | Pi | Install reporting code includes the app version, OS, runtime and CPU architecture. Sign-in code uses a separate device ID. |
+| 8 | **Codex** | Automation code uses an installation ID. Among 104 native files, only `chrome.dll` matched `MachineGuid`, `Win32_BIOS` and `Tbsi_`. I couldn't trace those strings to an app-level device report. |
+| 9 | Claude Code (native CLI) | The executable contains a `MachineGuid` string. I couldn't establish how it uses it. |
+
+The Windows scanner checks packaged `.exe`, `.dll` and `.node` files alongside the app
+archives for Codex Store and OpenCode Desktop. [Native file results](docs/FINDINGS.md#native-files-in-the-windows-packages)
+include the keyboard API matches. [VS Code extensions](docs/FINDINGS.md#vs-code-extensions-installed-versions-2026-12-28)
+were inspected separately.
 
 ## Privacy
 

@@ -65,12 +65,42 @@ remains unknown.
 | **Command Code CLI** (1.100.3, `dist/cli.mjs`) | `recordCliFingerprint()` → `gatherRawSignals()` → `buildMachineFingerprint()`: `thumbmark` = salted SHA-256 of `machineId\|MACs\|hostname\|cpuModel`; `components` include salted hashes of `machineId` (read via `reg query HKLM\SOFTWARE\Microsoft\Cryptography /v MachineGuid`), MAC addresses, OS user, hostname, `git config user.email`, plus platform, arch, OS release, CPU model/count, RAM, container flag and timezone. The code prepares an authenticated POST when telemetry is enabled. Delivery remains untested. (The `^0.2.8` string in the tree belongs to a clipboard dependency; the CLI package is 1.100.3.) | No TPM, BitLocker, Defender, input or hooks |
 | **DeepSeek Harness** (asar 233 MB) | OpenTelemetry + product analytics: the bundle defines event fields that include `device_id` (local device-grant id, not MachineGuid), `user_id`, `app_version`, host snapshot (`os_version_full`, `os_build`, `os_arch`, `cpu_physical_core_count`). `auth_exchange` prepares `device_id`, `device_model` (`platform-arch`) and `os_version`. The `@opentelemetry/resources` `getMachineId-win.js` (reads MachineGuid via `reg.exe`) is bundled; the app's own code does not reference `hostDetector`; whether the OpenTelemetry SDK's default resource detection enables it is unresolved. The string `manage-bde` appears only inside a command list. | No TPM/Defender/input/hook code found |
 | **Antigravity** (IDE + hub) | IDE `main.js` contains VS Code-style helpers: one hashes network/MAC addresses and one reads the SQM registry id (`Software\Microsoft\SQMClient`); a combined identifier was not established. `app.asar` (8 MB) uses `rawKeyDown`/`keyDown` only in browser-stream / computer-actuator code (CDP input injection into the browser it controls). `agy.exe` contains the strings `MachineGuid` and `Cryptography` (×2), `ProxyEnable` (×4), and a user32 import-name list including `GetAsyncKeyState`/`SetWindowsHookEx`; no usage context was established (two API names alone show no capture). | No TPM, BitLocker or Defender strings |
-| **Codex** (Store 26.1218.6710.0, asar 28 MB) | No MachineGuid, SQM, Win32_BIOS, TPM, BitLocker, Defender or GetAsyncKeyState matches. The word "fingerprint" appears in error grouping and biometrics/PDF contexts; automation code uses an installation ID. No hardware tracking was established; native components were outside this comparison. | None found |
+| **Codex** (Store 26.1218.6710.0) | In the 28 MB app archive, automation code uses an installation ID and "fingerprint" appears in error grouping and biometrics/PDF contexts. The native scan found hardware-related strings in `chrome.dll`. | Keyboard API names in several native files. See offsets below. |
 | **Qwen Code** (0.27.0) | Bundles `_QwenLogger`: code prepares usage requests to `gb4w8c3ygj-default-sea.rum.aliyuncs.com` (Alibaba Cloud RUM) with a persistent installation ID read from `~/.qwen/installation_id`, a session id and `user-<installationId>`; enabled by default (`privacy.usageStatisticsEnabled ?? true`), overridden by `QWEN_USAGE_STATISTICS_ENABLED`. OTel machine-id helper bundled. The bundle reads the usage-statistics setting separately from general telemetry. | No TPM, BitLocker, Defender, input or hooks |
 | **Pi** (1.5.0) | `enableInstallTelemetry` defaults true: install/update GET to `https://pi.dev/api/report-install` includes the version in the query and a User-Agent with platform, runtime and CPU architecture; `PI_TELEMETRY` overrides the setting, `PI_OFFLINE` skips the request; `enableAnalytics` default false. `deviceId` is a random UUID in `~/.pi/agent/settings.json`, created only when a provider sign-in needs it (used as the agent host ID in the ChatGPT sign-in code and stripped from bug reports). No hardware ids. | No TPM, BitLocker, Defender, input or hooks |
 | **Claude Code** (native `claude.exe` of the extension) | One `MachineGuid` string; API error codes including `device_check_unavailable`; no local device-check implementation observed. | No TPM/BitLocker/Defender strings |
-| **OpenCode Desktop** (2.2.5 for Windows) | The app archive includes the OpenTelemetry Windows machine-ID helper. The bundled CLI contains a registry query for `MachineGuid` and the path `/etc/machine-id`. See the package evidence below. | No Umber Finch markers in the three files checked |
+| **OpenCode Desktop** (2.2.5 for Windows) | The app archive includes the OpenTelemetry Windows machine-ID helper. The bundled CLI contains a registry query for `MachineGuid` and the path `/etc/machine-id`. See the package evidence below. | Input API names in two executables. No Umber Finch markers in the 14 native files or `app.asar`. |
 | Other apps | Anytype and Western Digital Discovery bundle `systeminformation` (`osinfo.js` reads MachineGuid and `Win32_ComputerSystemProduct`); VS Code `node_modules.asar` has a proxy resolver reading `ProxyEnable`; Claude `ion-dist.asar` contains `ProxyEnable`. | Library-level only |
+
+### Native files in the Windows packages
+
+We searched for the scanner's 19 literal markers in ASCII and UTF-16LE. The counts below
+include bundled libraries and utilities. We inspected files without launching the apps.
+Offsets are zero-based bytes from the start of each file.
+
+| Windows installation | Native files checked | Matches worth inspecting |
+|---|---:|---|
+| Codex Store 26.1218.6710.0, under `app/` | 104 | Only `chrome.dll` matched `MachineGuid`, `Win32_BIOS` or `Tbsi_`. Seven files matched `GetAsyncKeyState` and six matched `SetWindowsHookEx`. |
+| OpenCode Desktop 2.2.5, under `ai.opencode.desktop/` | 14 | Only `resources/opencode-cli.exe` matched `MachineGuid`. `OpenCode.exe` matched both input API names. A bundled `OpenConsole.exe` also matched `SetWindowsHookEx`. |
+
+These 118 files were the installed `.exe`, `.dll` and `.node` files under those roots.
+Separate Codex runtime packages were outside the scan. None of the 118 matched
+`umber-finch`, `umberFinch` or `device_check_token`.
+
+We also scanned both Codex archives. `app.asar` had no matches for the 19 markers.
+The only match in `webview.asar` was `manage-bde` at byte 194473053, between
+`makecab` and `mapadmin` in a list of command names.
+
+| Codex file relative to `app/` | SHA-256 | Selected observations |
+|---|---|---|
+| `Codex.exe` | `c49fc4925b263b980df27b8f59210a0f7c2a7b23165d9dbedeea1ce70ad2f7f7` | No matches for the 19 markers. |
+| `resources/codex.exe` | `354298e06c4272b6e5413bfd0554bc8f35e7862bc0dabe432909948964751beb` | `ProxyEnable` at 331865779 and `IsDebuggerPresent` at 340352668. |
+| `chrome.dll` | `be8f4aaea1c13b009c72e8206a3d6c1e049c3d5e3eb620aa720003a21c35a862` | UTF-16LE `MachineGuid` at 312499328 and `Win32_BIOS` at 292766002. ASCII `Tbsi_GetDeviceInfo` at 329355630. |
+| `resources/native/windows-account.node` | `2ac2aaf4b148b163786d9ecdb8ff38083542f1c696935e2f63c119f316b0b015` | `GetAsyncKeyState` at 1351632 and `SetWindowsHookExW` at 1351690. |
+
+The scanner matches substrings. For example, the first `SetWindowsHookEx` match in
+`chrome.dll` is part of `SetWindowsHookEx.Result`. We did not trace calls from these
+matches or establish keyboard monitoring, device identifiers read at runtime or transmission.
 
 ### OpenCode Desktop 2.2.5 on the Windows test machine
 
@@ -137,10 +167,9 @@ inspected.
   input capture.
 - **Antigravity hub (`agy.exe`)**: strings `GetAsyncKeyState` and `SetWindowsHookEx` appear in a
   user32 import-name list; no call sites were established.
-- **No other tested package** (Command Code CLI/extension, Cline, Kilo Code, DeepSeek Harness,
-  Qwen Code, Pi, Codex, Claude Code, Anytype, Western Digital Discovery, VS Code)
-  contained input-event counting, `GetAsyncKeyState` calls or keyboard-hook code in the scanned
-  files.
+- **Codex and OpenCode Desktop**: the [native scan](#native-files-in-the-windows-packages)
+  found input API names. We did not establish event counting in either app.
+
 ## 3. Marker reference
 
 | Marker | What it does | Data |
