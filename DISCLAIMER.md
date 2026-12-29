@@ -6,17 +6,10 @@
   to identify the software discussed (nominative use). "Umber Finch" is the name used in public
   reporting for a device-inspection component found in Claude Desktop; it is used here solely to
   describe what the tools look for, not to claim any mark or imply endorsement.
-- **Observations, not accusations.** Findings describe what was present in specific package
-  versions on the dates stated, based on static, read-only inspection and public reporting.
-  Software changes; versions differ by channel. A marker match is an indicator of capability, not
-  proof that data was collected or sent. Some items rely on public teardowns cited in
-  `docs/FINDINGS.md` and were not independently verified on every platform.
-- **Rankings and comparisons are opinion.** Any ordering, score, or "invasiveness" statement is an
-  editorial opinion based on the criteria stated in the document and on observations of specific
-  versions at the stated date. It is not a measurement, not a legal conclusion, and not a statement
-  that a product is malicious, illegal, unsafe or in breach of any law or agreement. Different
-  criteria, versions or dates could produce a different order. Product names are used nominatively
-  to identify the software; no endorsement is implied.
+- **Scope of the findings.** The results describe what we directly observed in the package
+  versions and local records we inspected. Software can differ by version and release channel.
+  A marker match establishes that a string is present in a file. The findings distinguish
+  package contents and log entries from observed network traffic.
 - **Corrections and right of reply.** If a statement appears inaccurate or a newer version behaves
   differently, open an issue. Verified corrections will be made promptly, dated, and left in the
   public git history. No personal contact details are published for this project.

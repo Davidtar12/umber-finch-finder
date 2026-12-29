@@ -15,9 +15,13 @@ APIs, proxy reads, BitLocker/Defender queries).
 Exit code: 0 = no high-confidence marker; 1 = high-confidence marker found.
 It never runs what it finds, never uploads anything, and only reads local files.
 """
+import argparse
 import glob
+import hashlib
 import json
 import os
+import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -25,6 +29,92 @@ import time
 from pathlib import Path
 
 CHUNK = 64 * 1024 * 1024
+CLAUDE_WORKER_START = re.compile(
+    r"(?P<timestamp>[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2})"
+    r" \[info\][ \t]+\[umber-finch\] worker forked[ \t]*"
+)
+
+
+def claude_history(folder, version=None):
+    """Inspect a user-selected data folder and return descriptions only."""
+    folder = Path(folder)
+    result = {"version": version or "unknown",
+              "version_source": "user supplied" if version else "not established",
+              "records": [], "worker_starts": [], "logs_read": 0, "unavailable": []}
+    try:
+        entries = list(folder.iterdir())
+    except OSError:
+        result["unavailable"].append("data folder")
+        return result
+    for name in ("umber-finch.json", "umber-finch-2.json", "umber-finch-3.json"):
+        path = folder / name
+        try:
+            with path.open(encoding="utf-8") as stream:
+                record = json.load(stream)
+            status = "valid JSON" if isinstance(record, dict) else "unrecognized format"
+        except FileNotFoundError:
+            status = "not found"
+        except (ValueError, RecursionError):
+            status = "malformed"
+        except OSError:
+            status = "unreadable"
+        result["records"].append({"name": name, "status": status,
+                                  "meaning": "unresolved for this build"})
+    logs = [entry for entry in entries if entry.suffix.lower() == ".log"]
+    try:
+        logs.extend(entry for entry in (folder / "logs").iterdir()
+                    if entry.suffix.lower() == ".log")
+    except FileNotFoundError:
+        pass
+    except OSError:
+        result["unavailable"].append("logs directory")
+    for path in sorted(logs):
+        entries = []
+        try:
+            with path.open(encoding="utf-8", errors="replace") as stream:
+                for line in stream:
+                    event = CLAUDE_WORKER_START.fullmatch(line.rstrip("\r\n"))
+                    if event:
+                        entries.append(event["timestamp"])
+        except OSError:
+            result["unavailable"].append("log file")
+            continue
+        result["worker_starts"].extend(entries)
+        result["logs_read"] += 1
+    if not result["logs_read"]:
+        result["unavailable"].append("readable logs")
+    return result
+
+
+def artifact_evidence(path, version, revision, *, share=False):
+    """Identify a selected artifact and locate literal marker matches."""
+    digest = hashlib.sha256()
+    matches = []
+    needles = [(name, encoding, name.encode(encoding)) for name, _, _ in MARKERS
+               for encoding in ("ascii", "utf-16-le")]
+    overlap = max(len(needle) for _, _, needle in needles) - 1
+    with Path(path).open("rb") as stream:
+        carry = b""
+        position = 0
+        while block := stream.read(1024 * 1024):
+            digest.update(block)
+            window = carry + block
+            base = position - len(carry)
+            for marker, encoding, needle in needles:
+                offset = window.find(needle)
+                while offset >= 0:
+                    if offset + len(needle) > len(carry):
+                        matches.append({"marker": marker, "encoding": encoding,
+                                        "offset": base + offset})
+                    offset = window.find(needle, offset + 1)
+            position += len(block)
+            carry = window[-overlap:]
+    script_hash = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    return {"file": None if share else Path(path).name, "sha256": digest.hexdigest(),
+            "platform": platform.platform(), "version": version or "unknown",
+            "version_source": "user supplied" if version else "not established",
+            "tool_revision": revision or "not supplied", "tool_sha256": script_hash,
+            "matches": matches}
 
 # (text, explanation, high_confidence)
 MARKERS = (
@@ -180,6 +270,9 @@ def _vscode_agent_extensions(home):
 def default_targets():
     found = []
     home = Path.home()
+    opencode_bin = home / ".opencode" / "bin" / ("opencode.exe" if sys.platform == "win32" else "opencode")
+    if opencode_bin.is_file():
+        found.append(opencode_bin)
     if sys.platform == "win32":
         la = Path(os.environ.get("LOCALAPPDATA", ""))
         pf = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
@@ -188,6 +281,11 @@ def default_targets():
         found += _asar_under(pf, 4)
         found += _asar_under(pf86, 4)
         found += _store_asars()
+        # The desktop installer bundles a CLI that need not appear on PATH.
+        for root in (la / "Programs", pf, pf86):
+            opencode_cli = root / "ai.opencode.desktop" / "resources" / "opencode-cli.exe"
+            if opencode_cli.is_file():
+                found.append(opencode_cli)
         ext = home / ".vscode" / "extensions"
         for pat in ("anthropic.claude-code-*/resources/native-binary/claude.exe",
                     "kilocode.kilo-code-*/bin/kilo.exe"):
@@ -218,7 +316,7 @@ def default_targets():
                     str(home / ".local/share/*/resources/*.asar"),
                     str(home / ".config/*/resources/*.asar")):
             found += [Path(p) for p in glob.glob(pat)]
-        for name in ("claude", "codex", "agy", "cline", "commandcode", "qwen", "pi"):
+        for name in ("claude", "codex", "agy", "cline", "commandcode", "qwen", "pi", "opencode", "opencode-cli"):
             for base in (home / ".local/bin", home / ".local/share", home / ".npm-global/bin", Path("/usr/local/bin")):
                 p = base / name
                 try:
@@ -229,7 +327,7 @@ def default_targets():
     return _unique(found)
 
 
-def paths_from_args(items):
+def paths_from_args(items, *, share=False):
     found = []
     for item in items:
         p = Path(item)
@@ -238,7 +336,8 @@ def paths_from_args(items):
         elif p.is_file():
             found.append(p)
         else:
-            print(f"warning: not found: {p}", file=sys.stderr)
+            message = "warning: input not found" if share else f"warning: not found: {p}"
+            print(message, file=sys.stderr)
     return _unique(found)
 
 
@@ -275,13 +374,74 @@ def self_test():
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
+    if any(arg.partition("=")[0] in ("--claude-history", "--evidence") for arg in args):
+        parser = argparse.ArgumentParser(
+            description="Inspect a selected local artifact or Claude data folder", allow_abbrev=False
+        )
+        modes = parser.add_mutually_exclusive_group(required=True)
+        modes.add_argument("--claude-history", metavar="FOLDER")
+        modes.add_argument("--evidence", metavar="FILE")
+        parser.add_argument("--app", help="optional app archive for the history check")
+        parser.add_argument("--version", help="numeric version such as 20.3155.1")
+        parser.add_argument("--revision", help="full or abbreviated Git commit hash")
+        parser.add_argument("--json", action="store_true")
+        parser.add_argument("--share", action="store_true")
+        selected, extra_args = parser.parse_known_args(args)
+        if extra_args:
+            parser.error("unexpected arguments" if selected.share
+                         else f"unrecognized arguments: {' '.join(extra_args)}")
+        if selected.version is not None and not re.fullmatch(
+                r"[0-9]{1,10}(?:\.[0-9]{1,10}){1,3}", selected.version):
+            parser.error("--version requires a numeric version such as 20.3155.1")
+        if selected.revision is not None and not re.fullmatch(r"[0-9a-fA-F]{7,64}", selected.revision):
+            parser.error("--revision requires a full or abbreviated Git commit hash")
+        if selected.claude_history:
+            if selected.revision:
+                parser.error("--revision requires --evidence")
+            result = claude_history(selected.claude_history, selected.version)
+            if selected.app:
+                try:
+                    result["package_marker"] = bool(scan_file(Path(selected.app), ["umber-finch"]))
+                except OSError:
+                    result["package_marker"] = None
+                    result["unavailable"].append("app archive")
+            if selected.json:
+                print(json.dumps(result, indent=2))
+            else:
+                print(f"Build: {result['version']} ({result['version_source']})")
+                for record in result["records"]:
+                    print(f"{record['name']}: {record['status']} (meaning unresolved for this build)")
+                if result.get("package_marker"):
+                    print("The selected archive contains an Umber Finch marker.")
+                elif result.get("package_marker") is False:
+                    print("No Umber Finch marker found in the selected archive.")
+                print(f"Umber Finch worker-start log entries: {len(result['worker_starts'])}")
+                for timestamp in result["worker_starts"]:
+                    print(f"  {timestamp}")
+                print(f"Log files read: {result['logs_read']}")
+                for item in result["unavailable"]:
+                    print(f"Unavailable: {item}")
+            incomplete = any(record["status"] in ("unreadable", "malformed", "unrecognized format")
+                             for record in result["records"])
+            return 2 if incomplete or result["unavailable"] else 0
+        if selected.app:
+            parser.error("--app requires --claude-history")
+        try:
+            result = artifact_evidence(
+                selected.evidence, selected.version, selected.revision, share=selected.share
+            )
+        except OSError:
+            print("Cannot read selected artifact", file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
     if "--self-test" in args:
         return self_test()
     detail = "--detail" in args
     as_json = "--json" in args
     share = "--share" in args
     extra = [a for a in args if not a.startswith("--")]
-    files = paths_from_args(extra) if extra else default_targets()
+    files = paths_from_args(extra, share=share) if extra else default_targets()
     # A literal hit means a string matched. Skip documentation files and this script itself,
     # which contain the marker names by definition.
     skip_self = Path(__file__).resolve()

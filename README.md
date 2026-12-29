@@ -4,24 +4,50 @@ Read-only checks for **what AI coding agents and desktop AI apps can inspect or 
 machine**.
 
 This repository grew out of an independent investigation (December 2026) into device-inspection
-code shipped in Claude Desktop — called *Umber Finch* in public reporting and teardowns — and
-whether other coding agents do similar things. It contains the detection tools and a sanitized
-summary of the findings.
+code found in Claude Desktop under the name *Umber Finch* and whether other coding agents
+contain similar code. The repository contains the inspection tools and a summary of our findings.
 
 > Independent project. Not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI,
 > Google, Microsoft, DeepSeek, Command Code or any other vendor. "Umber Finch" is used only to
-> identify the component that public reporting described; names identify software only.
+> identify the component found in the inspected package.
 > Read [DISCLAIMER.md](DISCLAIMER.md) and [LICENSE](LICENSE) before using or citing anything here.
 
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `tools/app_inspector.py` | Scans installed Electron apps (`app.asar`, Store packages), agent binaries, VS Code agent extensions and `command-code`/Qwen Code/Pi packages for known inspection modules (`umber-finch`, `umberFinch`, `device_check_token`) and generic device-fingerprinting capabilities (`MachineGuid`, `SQMClient`, WMI hardware classes, TPM, global keyboard APIs, `ProxyEnable`, BitLocker/Defender queries...). Read-only. Finds targets on Windows; pass any file or folder on any OS. |
-| `tools/agent_watch.py` | Linux cron watcher: detects when Claude Code, Codex, Antigravity, Cline, Command Code, Qwen Code or Pi (or their child processes) have command lines that reference `/etc/machine-id`, DMI/BIOS, TPM, boot id, MAC/ARP or disk serials (readers such as `cat`, `grep`, interpreters; a bare `echo` is ignored), or run inspection tools such as `dmidecode`, `lshw`, `tpm2_*`, `xev` (help/version flags ignored). Explains each finding and emails an alert. |
-| `docs/FINDINGS.md` | Findings summary (2026-12-28): the Umber Finch protocol and fields, what other tested agents do, what generic markers mean, permissions needed, limits. No personal data. |
+| `tools/app_inspector.py` | Scans installed Electron apps (`app.asar`, Store packages), agent binaries, VS Code agent extensions and Command Code, OpenCode, Qwen Code and Pi packages for known inspection modules (`umber-finch`, `umberFinch`, `device_check_token`) and generic device-fingerprinting capabilities (`MachineGuid`, `SQMClient`, WMI hardware classes, TPM, global keyboard APIs, `ProxyEnable`, BitLocker/Defender queries...). Read-only. Finds targets on Windows; pass any file or folder on any OS. |
+| `tools/agent_watch.py` | Linux cron watcher: detects when Claude Code, Codex, Antigravity, Cline, Command Code, OpenCode, Qwen Code or Pi (or their child processes) have command lines that reference `/etc/machine-id`, DMI/BIOS, TPM, boot id, MAC/ARP or disk serials (readers such as `cat`, `grep`, interpreters; a bare `echo` is ignored), or run inspection tools such as `dmidecode`, `lshw`, `tpm2_*`, `xev` (help/version flags ignored). Explains each finding and emails an alert. |
+| `docs/FINDINGS.md` | Findings summary (2026-12-28): the Umber Finch protocol and fields, what we found in the other agents, marker reference, limits. No personal data. |
 
 ## Quick start
+
+For a local history check, select a Claude data folder explicitly. The output reports
+record availability and dated worker-start entries in the supported Claude log format.
+It displays timestamps and statuses without printing the original lines or record contents.
+The report leaves the meaning of saved records unresolved. A folder can contain a `logs`
+subfolder. A report covers only the files read.
+
+```bash
+python tools/app_inspector.py --claude-history /path/to/Claude-data --share --json
+```
+
+Add `--app /path/to/app.asar` to check a selected archive for the Umber Finch marker.
+Use `--version` to label a known build. The history check returns status 2 if the selected
+inputs could not be fully inspected, including when there are no readable logs.
+
+The local history check was inspired by [LayoutXML's Umber Finch Check](https://github.com/LayoutXML/Umber-Finch-check).
+
+To make an artifact scan reproducible, provide a file and, if known, its version and this
+tool's revision. The report contains its SHA-256, byte offsets of marker matches, platform,
+and the scanner's SHA-256. Version and revision are supplied by the user, not verified by
+the scanner. Use a numeric version and a Git commit hash. Add `--share` to omit the file name.
+
+```bash
+python tools/app_inspector.py --evidence /path/to/app.asar --version 20.3155.1 --revision 5f9e30a --share
+```
+
+Our version-by-version evidence format draws on [LiteLoaderCC's Claude research](https://github.com/LiteLoaderCC/claude-risk-control-report).
 
 ```bash
 # Static scan of installed apps (read-only)
@@ -78,30 +104,17 @@ Cron example:
 - Nothing here proves absence of other collection: static scans cannot see server-side activation,
   network payloads, or code running in memory.
 
-## Capability ranking (editorial opinion, 2026-12-28)
+## What we observed
 
-Highest capability observed first. This is an editorial opinion based on the criteria below —
-not a measurement or a claim of wrongdoing. Full evidence, versions and limits:
-[docs/FINDINGS.md](docs/FINDINGS.md).
-
-| Rank | Agent | Why it ranks there (one line) |
-|---|---|---|
-| 1 | Claude Desktop / Umber Finch | Server-gated encrypted device inspection (public teardowns: up to 136 fields): hardware/IDs, security state, anti-debug, 5-second input-event counts |
-| 2 | Command Code CLI | Stable device fingerprint — salted hashes of `MachineGuid`, MACs, OS user, hostname, git email, CPU/RAM/timezone — sent when logged in and telemetry is on |
-| 3 | Antigravity | VS Code-style helpers: SQM registry id and a hashed network address (combined identifier not established); computer-use sends CDP input to its controlled browser; binary contains `GetAsyncKeyState`/`SetWindowsHookEx` strings (no usage context found) |
-| 4 | Claude Code | Per public disclosure: device/account/session IDs, workspace and git metadata (not independently verified in this scan) |
-| 5 | Qwen Code | Persistent installation ID and usage statistics to Alibaba Cloud RUM, on by default |
-| 6 | DeepSeek Harness | `device_id` (local device grant), user id, host snapshot; OpenTelemetry `getMachineId` library included but not referenced by app code |
-| 7 | Pi | Anonymous install ping: version in the URL, OS/runtime/CPU arch in the User-Agent; `deviceId` only for ChatGPT sign-in; analytics off by default |
-| 8 | Codex | No inspection markers found in the Store `app.asar` (the word "fingerprint" only in error grouping/biometrics; an installation ID is used in automation; native components not inspected) |
-
-Criteria: breadth/sensitivity of data a package is *capable* of reading, use of stable identifiers,
-hidden or remote-gated activation, and what is sent. Different criteria or versions can reorder
-this. Neither ranking establishes which product collects the most information.
-
-**VS Code extensions** (same criteria, extension bundles only): Cline > Command Code > Kilo Code >
-Claude Code > Antigravity. Codex had no VS Code extension installed. Details in
-[docs/FINDINGS.md](docs/FINDINGS.md).
+- **Claude Desktop.** The Windows Store package 19.56994.1.0 included an Umber Finch payload and
+  code that counts input events in the app window. The local logs inspected later contained no
+  matching worker-start lines. The build associated with those logs is unknown.
+- **Command Code CLI.** The installed 1.100.3 bundle contains code that builds a fingerprint and
+  prepares an authenticated request when telemetry is enabled. Delivery remains untested.
+- **OpenCode Desktop.** The Windows 2.2.5 package includes a Windows machine-ID helper. The default
+  scanner checks its app archive and the CLI bundled with the desktop install.
+- **Other agents and extensions.** The findings identify which installed versions and files we
+  inspected and what we found in them. [Full findings](docs/FINDINGS.md)
 
 ## Privacy
 
@@ -124,8 +137,6 @@ Claude Code > Antigravity. Codex had no VS Code extension installed. Details in
 
 This is defensive, read-only research published for transparency. It is not legal, security or
 compliance advice; findings describe specific versions observed at the dates stated and may be
-wrong or outdated. The capability ordering in `docs/FINDINGS.md` is an editorial opinion based on
-the stated criteria, not a claim of wrongdoing. Use it only on machines you own or are authorized
-to test. There are no exploits, bypasses or anti-detection instructions here. See
+wrong or outdated. Use it only on machines you own or are authorized to test. There are no exploits, bypasses or anti-detection instructions here. See
 [DISCLAIMER.md](DISCLAIMER.md) and [LICENSE](LICENSE) (MIT, no warranty). Corrections are welcome
 via issues.

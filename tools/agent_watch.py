@@ -43,6 +43,7 @@ EXE_NAMES = {
     "agy": "Antigravity", "antigravity": "Antigravity", "cline": "Cline",
     "commandcode": "Command Code", "command-code": "Command Code", "command_code": "Command Code",
     "qwen": "Qwen Code", "qwen-code": "Qwen Code", "pi": "Pi", "pi-coding-agent": "Pi",
+    "opencode": "OpenCode", "opencode-cli": "OpenCode",
 }
 SCRIPT_PATTERNS = (
     ("Claude Code", re.compile(r"@anthropic-ai/claude-code|/claude-code/cli\.", re.I)),

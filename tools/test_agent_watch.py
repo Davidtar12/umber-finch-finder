@@ -33,6 +33,17 @@ def test_agents():
         assert aw.agent_of(proc) == want, (proc["cmd"], aw.agent_of(proc), want)
 
 
+def test_opencode_children_are_checked():
+    for exe in ("opencode", "opencode-cli"):
+        procs = {
+            1: P(1, 0, f"/opt/{exe}", exe),
+            2: P(2, 1, "/usr/bin/cat", "cat /etc/machine-id"),
+            3: P(3, 0, "/opt/opencode-helper", "opencode-helper"),
+            4: P(4, 3, "/usr/bin/cat", "cat /etc/machine-id"),
+        }
+        assert [(finding.agent, finding.pid) for finding in aw.find_findings(procs)] == [("OpenCode", 2)]
+
+
 def test_tree_and_findings():
     procs = {
         1: P(1, 0, "/sbin/init", "/sbin/init"),
